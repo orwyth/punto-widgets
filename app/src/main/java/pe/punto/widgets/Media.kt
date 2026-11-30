@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 
 /** Lee y controla la reproducción de cualquier app (Spotify, YouTube Music, etc.). */
@@ -41,7 +42,9 @@ object Media {
     }
 
     private fun changed() {
-        app?.let { render(it) }
+        val ctx = app ?: return
+        render(ctx)
+        Widgets.updatePlugins(ctx, Permission.MUSIC)
     }
 
     private fun watch(list: List<MediaController>) {
@@ -87,83 +90,114 @@ object Media {
 
     private fun duration(c: MediaController) = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
 
-    private class Layout(val coverSide: Int, val w: Int, val infoH: Int, val barH: Int, val buttonSide: Int)
-
-    /** medidas que reflejan los pesos de res/layout/widget_music.xml */
-    private fun layout(size: Size): Layout {
-        val d = size.density
-        val innerW = size.w - 24 * d
-        val innerH = size.h - 24 * d
-        val contentW = (innerW * 5 / 7 - 12 * d).toInt()
-        return Layout(
-            coverSide = minOf(innerW * 2 / 7, innerH).toInt().coerceAtLeast(1),
-            w = contentW.coerceAtLeast(1),
-            infoH = (innerH * 0.4f).toInt().coerceAtLeast(1),
-            barH = (innerH * 0.24f).toInt().coerceAtLeast(1),
-            buttonSide = (innerH * 0.36f).toInt().coerceAtLeast(1),
-        )
+    /** datos para los plugins con permiso de música */
+    fun variables(ctx: Context): Map<String, String> {
+        val c = current() ?: return emptyMap()
+        val values = HashMap<String, String>()
+        c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.let { values["cancion"] = it }
+        c.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.let { values["artista"] = it }
+        val total = duration(c)
+        if (total > 0) values["progresoMusica"] = (position(c) * 100 / total).coerceIn(0L, 100L).toString()
+        return values
     }
 
-    /** dibujo completo */
-    fun render(ctx: Context) {
-        val ids = idsOf(ctx, MusicWidget::class.java)
-        if (ids.isEmpty()) {
-            main.removeCallbacks(tick)
-            return
+    /** distribución según el tamaño; las medidas reflejan los pesos de cada layout */
+    private class Shape(
+        val layout: Int, val coverSide: Int, val w: Int, val infoH: Int, val barH: Int, val buttonSide: Int,
+        val centered: Boolean = false, val cover: Boolean = true, val previous: Boolean = true,
+    )
+
+    private fun shape(size: Size): Shape {
+        val d = size.d
+        val pad = (if (size.hDp < 96) 8 else 12) * d
+        val innerW = size.w - 2 * pad
+        val innerH = size.h - 2 * pad
+        fun px(v: Float) = v.toInt().coerceAtLeast(1)
+        return when {
+            size.hDp < 96 -> {
+                val narrow = size.wDp < 230
+                val weights = if (narrow) 5f + 2.4f else 2f + 5f + 3.6f
+                val column = innerW * 5f / weights
+                Shape(
+                    R.layout.widget_music_row, px(minOf(innerH, innerW * 2f / weights)), px(column - 8 * d),
+                    px(innerH * 0.7f), px(innerH * 0.3f), px(minOf(innerH, innerW * 1.2f / weights)),
+                    cover = !narrow, previous = !narrow,
+                )
+            }
+            size.wDp < size.hDp * 1.6f -> Shape(
+                R.layout.widget_music_tall, px(minOf(innerW, innerH * 0.48f)), px(innerW),
+                px(innerH * 0.22f), px(innerH * 0.12f), px(minOf(innerH * 0.18f, innerW / 3)),
+                centered = true, cover = size.hDp >= 150,
+            )
+            else -> Shape(
+                R.layout.widget_music, px(minOf(innerW * 2 / 7, innerH)), px(innerW * 5 / 7 - 12 * d),
+                px(innerH * 0.4f), px(innerH * 0.24f), px(innerH * 0.36f),
+            )
         }
-        val style = Prefs.style(ctx)
+    }
+
+    /** dibujo completo de todos los widgets de música */
+    fun render(ctx: Context) {
+        val manager = AppWidgetManager.getInstance(ctx)
         val c = current()
-        c?.let { Prefs.of(ctx).edit().putString("player", it.packageName).apply() }
-        for (id in ids) {
-            AppWidgetManager.getInstance(ctx).updateAppWidget(id, views(ctx, sizeOf(ctx, id, 320, 110), style, c))
+        c?.let { Store.prefs(ctx).edit().putString("player", it.packageName).apply() }
+        for (id in Kind.MUSIC.ids(ctx)) {
+            val config = Store.config(ctx, id)
+            manager.updateAppWidget(id, views(ctx, Size.ofWidget(ctx, id, Kind.MUSIC), config.style(ctx)))
         }
         main.removeCallbacks(tick)
-        if (c != null && playing(c)) main.postDelayed(tick, 1000)
+        val shown = Kind.MUSIC.ids(ctx).isNotEmpty() || Kind.PLUGIN.ids(ctx).isNotEmpty()
+        if (shown && c != null && playing(c)) main.postDelayed(tick, 1000)
     }
 
-    private fun views(ctx: Context, size: Size, style: Style, c: MediaController?): RemoteViews {
-        val l = layout(size)
+    fun views(ctx: Context, size: Size, style: Style, sample: Boolean = false): RemoteViews {
+        val l = shape(size)
+        val c = current()
         val meta = c?.metadata
         val art: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         val access = hasAccess(ctx)
+        val example = sample && c == null
         val title = when {
+            example -> "Nombre de la canción"
             !access -> "Falta permiso"
             c == null -> "Nada sonando"
             else -> meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Sin título"
         }
         val artist = when {
+            example -> "Artista"
             !access -> "Toca para activarlo"
             c == null -> "Pulsa play"
             else -> meta?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         }
         val toggle = if (c != null && playing(c)) Faces.Button.PAUSE else Faces.Button.PLAY
-        return RemoteViews(ctx.packageName, R.layout.widget_music).apply {
-            setImageViewBitmap(R.id.background, Faces.background(size.w, size.h, style, size.density))
-            setImageViewBitmap(R.id.cover, Faces.cover(l.coverSide, style, art))
-            setImageViewBitmap(R.id.info, Faces.trackInfo(l.w, l.infoH, style, title, artist))
-            setImageViewBitmap(
-                R.id.progress,
-                Faces.progress(l.w, l.barH, style, c?.let { position(it) } ?: 0L, c?.let { duration(it) } ?: 0L),
-            )
-            setImageViewBitmap(R.id.previous, Faces.button(l.buttonSide, style, Faces.Button.PREVIOUS))
-            setImageViewBitmap(R.id.play, Faces.button(l.buttonSide, style, toggle))
-            setImageViewBitmap(R.id.next, Faces.button(l.buttonSide, style, Faces.Button.NEXT))
-            setOnClickPendingIntent(R.id.previous, command(ctx, MusicWidget.PREVIOUS))
-            setOnClickPendingIntent(R.id.play, command(ctx, MusicWidget.TOGGLE))
-            setOnClickPendingIntent(R.id.next, command(ctx, MusicWidget.NEXT))
-            val target = if (!access) Intent(ctx, MainActivity::class.java) else openPlayer(ctx, c?.packageName)
-            val tap = PendingIntent.getActivity(
-                ctx, 4, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            setOnClickPendingIntent(R.id.cover, tap)
-            setOnClickPendingIntent(R.id.info, tap)
-        }
+        val views = RemoteViews(ctx.packageName, l.layout)
+        views.setImageViewBitmap(R.id.background, Faces.background(size.w, size.h, style, size.d))
+        views.setViewVisibility(R.id.cover, if (l.cover) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.previous, if (l.previous) View.VISIBLE else View.GONE)
+        if (l.cover) views.setImageViewBitmap(R.id.cover, Faces.cover(l.coverSide, style, art))
+        views.setImageViewBitmap(R.id.info, Faces.trackInfo(l.w, l.infoH, style, title, artist, l.centered))
+        val at = if (example) 83_000L else c?.let { position(it) } ?: 0L
+        val total = if (example) 214_000L else c?.let { duration(it) } ?: 0L
+        views.setImageViewBitmap(R.id.progress, Faces.progress(l.w, l.barH, style, size.d, at, total))
+        views.setImageViewBitmap(R.id.previous, Faces.button(l.buttonSide, style, Faces.Button.PREVIOUS))
+        views.setImageViewBitmap(R.id.play, Faces.button(l.buttonSide, style, toggle))
+        views.setImageViewBitmap(R.id.next, Faces.button(l.buttonSide, style, Faces.Button.NEXT))
+        views.setOnClickPendingIntent(R.id.previous, command(ctx, MusicWidget.PREVIOUS))
+        views.setOnClickPendingIntent(R.id.play, command(ctx, MusicWidget.TOGGLE))
+        views.setOnClickPendingIntent(R.id.next, command(ctx, MusicWidget.NEXT))
+        val target = if (!access) Intent(ctx, MainActivity::class.java) else openPlayer(ctx, c?.packageName)
+        val tap = PendingIntent.getActivity(
+            ctx, 4, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        views.setOnClickPendingIntent(R.id.cover, tap)
+        views.setOnClickPendingIntent(R.id.info, tap)
+        return views
     }
 
     private fun openPlayer(ctx: Context, packageName: String?): Intent {
-        val name = packageName ?: Prefs.of(ctx).getString("player", null)
+        val name = packageName ?: Store.prefs(ctx).getString("player", null)
         return name?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
             ?: Intent(ctx, MainActivity::class.java)
     }
@@ -174,17 +208,22 @@ object Media {
 
     /** una vez por segundo, solo con música sonando y la pantalla encendida: se envía solo la barra */
     private val tick = object : Runnable {
+        private var count = 0
+
         override fun run() {
             val ctx = app ?: return
             val c = current() ?: return
             if (!playing(c) || ctx.getSystemService(PowerManager::class.java)?.isInteractive != true) return
-            val style = Prefs.style(ctx)
-            for (id in idsOf(ctx, MusicWidget::class.java)) {
-                val l = layout(sizeOf(ctx, id, 320, 110))
-                val part = RemoteViews(ctx.packageName, R.layout.widget_music)
-                part.setImageViewBitmap(R.id.progress, Faces.progress(l.w, l.barH, style, position(c), duration(c)))
+            for (id in Kind.MUSIC.ids(ctx)) {
+                val size = Size.ofWidget(ctx, id, Kind.MUSIC)
+                val l = shape(size)
+                val style = Store.config(ctx, id).style(ctx)
+                val part = RemoteViews(ctx.packageName, l.layout)
+                part.setImageViewBitmap(R.id.progress, Faces.progress(l.w, l.barH, style, size.d, position(c), duration(c)))
                 AppWidgetManager.getInstance(ctx).partiallyUpdateAppWidget(id, part)
             }
+            // los plugins se redibujan enteros: basta cada cinco segundos
+            if (++count % 5 == 0) Widgets.updatePlugins(ctx, Permission.MUSIC)
             main.postDelayed(this, 1000)
         }
     }
@@ -194,7 +233,7 @@ object Media {
         val c = current()
         if (c == null) {
             // sin sesión activa: pide al último reproductor que continúe
-            val last = Prefs.of(ctx).getString("player", null)
+            val last = Store.prefs(ctx).getString("player", null)
             if (action == MusicWidget.TOGGLE && last != null) {
                 val key = android.view.KeyEvent.KEYCODE_MEDIA_PLAY
                 for (type in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {

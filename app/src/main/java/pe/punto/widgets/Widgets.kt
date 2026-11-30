@@ -6,151 +6,226 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.Settings
-import android.text.format.DateFormat
 import android.widget.RemoteViews
-import java.util.Calendar
-import java.util.Locale
 import kotlin.math.sqrt
 
-/** tamaño del widget en píxeles, limitado para no enviar imágenes enormes al launcher */
-class Size(val w: Int, val h: Int, val density: Float)
+/** Tipos de widget. [w] y [h] son las medidas por defecto en dp. */
+enum class Kind(val title: String, val description: String, val provider: Class<out BaseWidget>, val w: Int, val h: Int) {
+    CLOCK("Hora", "Reloj de puntos en cualquier zona horaria", ClockWidget::class.java, 170, 170),
+    DATE("Fecha", "El día y el mes entero en puntos", DateWidget::class.java, 340, 110),
+    MUSIC("Música", "Controla lo que suena en otra app", MusicWidget::class.java, 340, 130),
+    BUDS("Auriculares", "Dibujo y batería de tus auriculares", BudsWidget::class.java, 340, 110),
+    PLUGIN("Plugin", "Diseños añadidos por plugins", PluginWidget::class.java, 170, 170);
 
-fun sizeOf(ctx: Context, id: Int, defaultW: Int, defaultH: Int): Size {
-    val o = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
-    // en vertical: ancho mínimo y alto máximo
-    val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: defaultW
-    val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: defaultH
-    var d = ctx.resources.displayMetrics.density
-    val pixels = w * d * h * d
-    if (pixels > 600_000f) d *= sqrt(600_000f / pixels)
-    return Size((w * d).toInt(), (h * d).toInt(), d)
+    fun component(ctx: Context) = ComponentName(ctx, provider)
+
+    fun ids(ctx: Context): IntArray = AppWidgetManager.getInstance(ctx).getAppWidgetIds(component(ctx))
+
+    companion object {
+        fun of(ctx: Context, id: Int): Kind? {
+            val info = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id) ?: return null
+            if (info.provider.packageName != ctx.packageName) return null
+            return values().firstOrNull { it.provider.name == info.provider.className }
+        }
+    }
 }
 
-fun idsOf(ctx: Context, provider: Class<*>): IntArray =
-    AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, provider))
-
-private fun open(ctx: Context, code: Int, intent: Intent): PendingIntent = PendingIntent.getActivity(
-    ctx, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
-)
-
-private fun face(ctx: Context, bmp: android.graphics.Bitmap, tap: PendingIntent, description: String) =
-    RemoteViews(ctx.packageName, R.layout.widget_face).apply {
-        setImageViewBitmap(R.id.face, bmp)
-        setContentDescription(R.id.face, description)
-        setOnClickPendingIntent(R.id.face, tap)
+/** tamaño en dp y su versión en píxeles, limitada para no enviar imágenes enormes al launcher */
+class Size(val wDp: Int, val hDp: Int, density: Float) {
+    val d: Float = density.let {
+        val pixels = wDp * it * hDp * it
+        if (pixels > 500_000f) it * sqrt(500_000f / pixels) else it
     }
+    val w = (wDp * d).toInt().coerceAtLeast(1)
+    val h = (hDp * d).toInt().coerceAtLeast(1)
+
+    companion object {
+        fun of(ctx: Context, wDp: Int, hDp: Int) = Size(wDp, hDp, ctx.resources.displayMetrics.density)
+
+        /** tamaño actual en vertical: ancho mínimo y alto máximo */
+        fun ofWidget(ctx: Context, id: Int, kind: Kind): Size {
+            val o = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
+            val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: kind.w
+            val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: kind.h
+            return of(ctx, w, h)
+        }
+    }
+}
+
+object Widgets {
+    private fun open(ctx: Context, code: Int, intent: Intent): PendingIntent = PendingIntent.getActivity(
+        ctx, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun face(ctx: Context, bmp: Bitmap, tap: PendingIntent?, description: String) =
+        RemoteViews(ctx.packageName, R.layout.widget_face).apply {
+            setImageViewBitmap(R.id.face, bmp)
+            setContentDescription(R.id.face, description)
+            if (tap != null) setOnClickPendingIntent(R.id.face, tap)
+        }
+
+    /** la misma vista sirve para el inicio, la vista previa de la app y el diálogo de añadir. [id] 0 = vista previa */
+    fun views(ctx: Context, kind: Kind, config: Config, size: Size, id: Int): RemoteViews {
+        val style = config.style(ctx)
+        return when (kind) {
+            Kind.CLOCK -> {
+                val t = Time.now(config.zone)
+                val hh = Time.hour(ctx, t, config.hours)
+                val mm = Time.minute(t)
+                val bmp = Faces.clock(size.w, size.h, style, size.d, hh, mm, Time.caption(ctx, t, config))
+                face(ctx, bmp, open(ctx, 1, Intent(AlarmClock.ACTION_SHOW_ALARMS)), "$hh:$mm")
+            }
+            Kind.DATE -> {
+                val day = Time.day(Time.now(config.zone), config)
+                val calendar = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+                val bmp = Faces.date(size.w, size.h, style, size.d, day)
+                face(ctx, bmp, open(ctx, 2, calendar), "${day.weekday} ${day.day} ${day.month}")
+            }
+            Kind.BUDS -> {
+                val bmp = Faces.buds(size.w, size.h, style, size.d, earbuds(ctx, id), config.icon)
+                face(ctx, bmp, open(ctx, 3, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)), "Batería de auriculares")
+            }
+            Kind.MUSIC -> Media.views(ctx, size, style, sample = id == 0)
+            Kind.PLUGIN -> plugin(ctx, config, style, size, id)
+        }
+    }
+
+    /** en las vistas previas, si no hay nada conectado se muestra un ejemplo */
+    private fun earbuds(ctx: Context, id: Int): Faces.Earbuds {
+        val real = Buds.read(ctx)
+        return if (id == 0 && real.name == null) Faces.Earbuds("Mis audífonos", null, 80, 75, 40) else real
+    }
+
+    private val SAMPLE = mapOf(
+        "bateria" to "76", "cargando" to "", "cancion" to "Nombre de la canción", "artista" to "Artista",
+        "progresoMusica" to "40", "audifonos" to "MIS AUDÍFONOS", "audifonosBateria" to "80",
+    )
+
+    /** vista previa de un plugin, esté o no instalado */
+    fun preview(ctx: Context, plugin: Plugin, config: Config, size: Size): RemoteViews {
+        val values = HashMap(Time.variables(ctx, config))
+        values.putAll(SAMPLE.filterKeys { PluginRules.VARIABLES[it] in plugin.permissions })
+        values.putAll(data(ctx, plugin, config))
+        val design = plugin.designFor(size.w / size.h.toFloat())
+        val bmp = PluginFace.draw(size.w, size.h, config.style(ctx), size.d, design, values, config.icon)
+        return face(ctx, bmp, null, plugin.name)
+    }
+
+    private fun plugin(ctx: Context, config: Config, style: Style, size: Size, id: Int): RemoteViews {
+        val plugin = config.plugin?.let { PluginStore.get(ctx, it) }
+        if (plugin == null) {
+            val bmp = Faces.background(size.w, size.h, style, size.d)
+            val c = android.graphics.Canvas(bmp)
+            val text = 13 * size.d
+            Faces.label(c, "TOCA PARA", size.w / 2f, size.h / 2f - 3 * size.d, text, style.fg, size.w * 0.85f, Align.CENTER, true)
+            Faces.label(c, "ELEGIR PLUGIN", size.w / 2f, size.h / 2f + text, text, style.dim, size.w * 0.85f, Align.CENTER)
+            val edit = Intent(ctx, EditorActivity::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("punto://widget/$id"))
+            return face(ctx, bmp, if (id == 0) null else open(ctx, id, edit), "Elegir plugin")
+        }
+        if (id == 0) return preview(ctx, plugin, config, size)
+        val values = data(ctx, plugin, config)
+        val design = plugin.designFor(size.w / size.h.toFloat())
+        val bmp = PluginFace.draw(size.w, size.h, style, size.d, design, values, config.icon)
+        val tap = when (plugin.tap) {
+            "reloj" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+            "calendario" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+            "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "bateria" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+            else -> null
+        }
+        return face(ctx, bmp, tap?.let { open(ctx, 20 + plugin.tap.hashCode() % 1000, it) }, plugin.name)
+    }
+
+    /** solo se entregan los datos de los permisos concedidos */
+    private fun data(ctx: Context, plugin: Plugin, config: Config): Map<String, String> {
+        val values = HashMap(Time.variables(ctx, config))
+        val granted = PluginStore.granted(ctx, plugin)
+        if (Permission.BATTERY in granted) Battery.read(ctx)?.let {
+            values["bateria"] = it.percent.toString()
+            values["cargando"] = if (it.charging) "⚡" else ""
+        }
+        if (Permission.MUSIC in granted) values.putAll(Media.variables(ctx))
+        if (Permission.EARBUDS in granted) {
+            val buds = Buds.read(ctx)
+            buds.name?.let { values["audifonos"] = it.uppercase() }
+            buds.main?.let { values["audifonosBateria"] = it.toString() }
+        }
+        return values
+    }
+
+    fun update(ctx: Context, kind: Kind, id: Int) {
+        if (kind == Kind.MUSIC) {
+            Media.render(ctx)
+            return
+        }
+        try {
+            val views = views(ctx, kind, Store.config(ctx, id), Size.ofWidget(ctx, id, kind), id)
+            AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
+        } catch (e: Exception) {
+            android.util.Log.w("Punto", "no se pudo dibujar $kind", e)
+        }
+    }
+
+    fun update(ctx: Context, kind: Kind) {
+        if (kind == Kind.MUSIC) Media.render(ctx) else kind.ids(ctx).forEach { update(ctx, kind, it) }
+    }
+
+    /** redibuja solo los plugins que usan [permission] */
+    fun updatePlugins(ctx: Context, permission: Permission) {
+        for (id in Kind.PLUGIN.ids(ctx)) {
+            val plugin = Store.config(ctx, id).plugin?.let { PluginStore.get(ctx, it) } ?: continue
+            if (permission in PluginStore.granted(ctx, plugin)) update(ctx, Kind.PLUGIN, id)
+        }
+    }
+
+    fun updateAll(ctx: Context) {
+        Media.start(ctx)
+        Kind.values().forEach { update(ctx, it) }
+        Ticker.arm(ctx)
+    }
+}
 
 abstract class BaseWidget : AppWidgetProvider() {
-    abstract fun draw(ctx: Context)
+    protected fun redraw(ctx: Context, ids: IntArray) {
+        Media.start(ctx)
+        for (id in ids) Kind.of(ctx, id)?.let { Widgets.update(ctx, it, id) }
+        Ticker.arm(ctx)
+    }
 
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = draw(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = redraw(context, ids)
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
-        draw(context)
-}
+        redraw(context, intArrayOf(id))
 
-class ClockWidget : BaseWidget() {
-    override fun draw(ctx: Context) {
-        update(ctx)
-        Ticker.arm(ctx)
-    }
+    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach { Store.delete(context, it) }
 
     override fun onDisabled(context: Context) = Ticker.arm(context)
-
-    companion object {
-        fun bitmap(ctx: Context, size: Size, style: Style): android.graphics.Bitmap {
-            val now = Calendar.getInstance()
-            val pattern = if (DateFormat.is24HourFormat(ctx)) "HH" else "hh"
-            return Faces.clock(
-                size.w, size.h, style, size.density,
-                DateFormat.format(pattern, now).toString(), DateFormat.format("mm", now).toString(),
-            )
-        }
-
-        fun update(ctx: Context) {
-            val ids = idsOf(ctx, ClockWidget::class.java)
-            if (ids.isEmpty()) return
-            val style = Prefs.style(ctx)
-            for (id in ids) {
-                val now = DateFormat.getTimeFormat(ctx).format(java.util.Date())
-                val views = face(
-                    ctx, bitmap(ctx, sizeOf(ctx, id, 180, 180), style),
-                    open(ctx, 1, Intent(AlarmClock.ACTION_SHOW_ALARMS)), now,
-                )
-                AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
-            }
-        }
-    }
 }
 
-class DateWidget : BaseWidget() {
-    override fun draw(ctx: Context) {
-        update(ctx)
-        Ticker.arm(ctx)
-    }
+class ClockWidget : BaseWidget()
+class DateWidget : BaseWidget()
+class BudsWidget : BaseWidget()
+class PluginWidget : BaseWidget()
 
-    override fun onDisabled(context: Context) = Ticker.arm(context)
+/** recibe el identificador del widget recién añadido desde la app y le aplica lo elegido en el editor */
+class PinReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val kind = Kind.of(context, id) ?: return
+        Store.save(context, id, Config.fromJson(intent.getStringExtra(CONFIG)))
+        Media.start(context)
+        Widgets.update(context, kind, id)
+        Ticker.arm(context)
+    }
 
     companion object {
-        fun bitmap(size: Size, style: Style): android.graphics.Bitmap {
-            val es = Locale("es", "PE")
-            val now = Calendar.getInstance()
-            val first = (now.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
-            val column = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7   // la semana empieza en lunes
-            fun name(field: Int) = now.getDisplayName(field, Calendar.LONG, es).orEmpty().uppercase(es)
-            return Faces.date(
-                size.w, size.h, style, size.density, now.get(Calendar.DAY_OF_MONTH),
-                name(Calendar.DAY_OF_WEEK), name(Calendar.MONTH), column,
-                now.getActualMaximum(Calendar.DAY_OF_MONTH),
-            )
-        }
-
-        fun update(ctx: Context) {
-            val ids = idsOf(ctx, DateWidget::class.java)
-            if (ids.isEmpty()) return
-            val style = Prefs.style(ctx)
-            val calendar = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
-            val today = DateFormat.getLongDateFormat(ctx).format(java.util.Date())
-            for (id in ids) {
-                val views = face(ctx, bitmap(sizeOf(ctx, id, 320, 100), style), open(ctx, 2, calendar), today)
-                AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
-            }
-        }
+        const val CONFIG = "config"
     }
-}
-
-class BudsWidget : BaseWidget() {
-    override fun draw(ctx: Context) = update(ctx)
-
-    companion object {
-        fun bitmap(ctx: Context, size: Size, style: Style): android.graphics.Bitmap {
-            val b = Buds.read(ctx)
-            return Faces.buds(
-                size.w, size.h, style, size.density, b.name, b.level, b.left, b.right, b.case, b.message,
-            )
-        }
-
-        fun update(ctx: Context) {
-            val ids = idsOf(ctx, BudsWidget::class.java)
-            if (ids.isEmpty()) return
-            val style = Prefs.style(ctx)
-            val tap = open(ctx, 3, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            for (id in ids) {
-                val views = face(ctx, bitmap(ctx, sizeOf(ctx, id, 160, 100), style), tap, "Batería de auriculares")
-                AppWidgetManager.getInstance(ctx).updateAppWidget(id, views)
-            }
-        }
-    }
-}
-
-fun updateAll(ctx: Context) {
-    ClockWidget.update(ctx)
-    DateWidget.update(ctx)
-    BudsWidget.update(ctx)
-    Media.start(ctx)
-    Media.render(ctx)
-    Ticker.arm(ctx)
 }

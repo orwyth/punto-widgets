@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clock_description">Reloj de puntos en cualquier zona horaria</string>
+    <string name="date_description">El día y el mes entero en puntos</string>
+    <string name="music_description">Controla lo que suena en otra app</string>
+    <string name="buds_description">Dibujo y batería de tus auriculares</string>
+    <string name="plugin_description">Diseños añadidos por plugins</string>
+</resources>

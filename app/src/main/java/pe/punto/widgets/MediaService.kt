@@ -10,15 +10,26 @@ import android.service.notification.NotificationListenerService
 class MediaService : NotificationListenerService() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Buds.ACTION_BATTERY) {
-                Buds.remember(context, intent)
-                BudsWidget.update(context)
-            } else {
-                updateAll(context)
+            when (intent.action) {
+                Buds.ACTION_BATTERY -> {
+                    Buds.remember(context, intent)
+                    Widgets.update(context, Kind.BUDS)
+                    Widgets.updatePlugins(context, Permission.EARBUDS)
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    // llega muy seguido: solo se redibuja si cambia el porcentaje o la carga
+                    val now = Battery.read(context)?.let { "${it.percent}-${it.charging}" }
+                    if (now != battery) {
+                        battery = now
+                        Widgets.updatePlugins(context, Permission.BATTERY)
+                    }
+                }
+                else -> Widgets.updateAll(context)
             }
         }
     }
     private var registered = false
+    private var battery: String? = null
 
     override fun onListenerConnected() {
         Media.start(this)
@@ -26,9 +37,10 @@ class MediaService : NotificationListenerService() {
             val screen = IntentFilter(Intent.ACTION_SCREEN_ON)
             registerReceiver(receiver, screen, Context.RECEIVER_EXPORTED)
             registerReceiver(receiver, IntentFilter(Buds.ACTION_BATTERY), Context.RECEIVER_EXPORTED)
+            registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_EXPORTED)
             registered = true
         }
-        updateAll(this)
+        Widgets.updateAll(this)
     }
 
     override fun onListenerDisconnected() {

@@ -1,0 +1,27 @@
+{
+  "formato": 1,
+  "id": "punto.bateria-anillo",
+  "nombre": "Batería en anillo",
+  "autor": "Punto",
+  "version": 1,
+  "descripcion": "Nivel de batería rodeado por un anillo de puntos",
+  "permisos": ["bateria"],
+  "tocar": "bateria",
+  "disenos": [
+    {
+      "elementos": [
+        { "tipo": "anillo", "x": 0, "y": 0, "ancho": 100, "alto": 100, "valor": "{bateria}", "cantidad": 40, "actual": "acento" },
+        { "tipo": "puntos", "x": 25, "y": 36, "ancho": 50, "alto": 20, "texto": "{bateria}" },
+        { "tipo": "texto", "x": 20, "y": 61, "ancho": 60, "alto": 9, "texto": "BATERÍA", "color": "tenue" }
+      ]
+    },
+    {
+      "proporcionMinima": 1.7,
+      "elementos": [
+        { "tipo": "puntos", "x": 0, "y": 5, "ancho": 40, "alto": 55, "texto": "{bateria}%", "alinear": "izquierda" },
+        { "tipo": "texto", "x": 46, "y": 20, "ancho": 54, "alto": 24, "texto": "BATERÍA {cargando}", "color": "tenue", "alinear": "izquierda" },
+        { "tipo": "barra", "x": 0, "y": 72, "ancho": 100, "alto": 24, "valor": "{bateria}", "cantidad": 20, "actual": "acento" }
+      ]
+    }
+  ]
+}

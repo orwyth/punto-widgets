@@ -1,7 +1,10 @@
 # Punto Widgets
 
 Widgets de matriz de puntos para Android 12 o superior, en Kotlin y sin dependencias externas.
-Widgets: Hora, Fecha, Música y Auriculares. Fondo (color, foto, opacidad) y color de acento personalizables.
+Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGINS.md).
+
+- Cada widget tiene su propio fondo (color, foto, opacidad), acento y zona horaria.
+- Los diseños se acomodan al tamaño; la app muestra cómo quedarán antes de añadirlos.
 
 ## Compilar con GitHub Actions
 1. Crea un repositorio vacío en GitHub.
@@ -30,4 +33,4 @@ y `SIGNING_ALIAS` (`punto`). No subas el archivo `.jks` al repositorio.
 ## Créditos
 Proyecto propio inspirado en la estética de
 [dotline-widgets](https://github.com/oceansde012/dotline-widgets) (MIT, © 2026 oceansde012).
-No incluye sus fuentes ni sus imágenes.
+Reutiliza su dibujo de auriculares y su tabla de glifos: ver [THIRD_PARTY.md](THIRD_PARTY.md).

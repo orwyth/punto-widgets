@@ -1,0 +1,27 @@
+{
+  "formato": 1,
+  "id": "punto.ano-en-puntos",
+  "nombre": "El año en puntos",
+  "autor": "Punto",
+  "version": 1,
+  "descripcion": "Cada punto es una semana; la actual va resaltada",
+  "permisos": [],
+  "tocar": "calendario",
+  "disenos": [
+    {
+      "elementos": [
+        { "tipo": "texto", "x": 0, "y": 0, "ancho": 55, "alto": 12, "texto": "{año}", "alinear": "izquierda", "negrita": true },
+        { "tipo": "texto", "x": 55, "y": 0, "ancho": 45, "alto": 12, "texto": "{porcentajeAño}%", "alinear": "derecha", "color": "tenue" },
+        { "tipo": "rejilla", "x": 0, "y": 20, "ancho": 100, "alto": 80, "valor": "{semana}", "total": 53, "columnas": 9, "actual": "acento" }
+      ]
+    },
+    {
+      "proporcionMinima": 1.7,
+      "elementos": [
+        { "tipo": "texto", "x": 0, "y": 0, "ancho": 30, "alto": 15, "texto": "{año}", "alinear": "izquierda", "negrita": true },
+        { "tipo": "texto", "x": 30, "y": 0, "ancho": 70, "alto": 15, "texto": "SEMANA {semana} · {porcentajeAño}%", "alinear": "derecha", "color": "tenue" },
+        { "tipo": "rejilla", "x": 0, "y": 28, "ancho": 100, "alto": 72, "valor": "{semana}", "total": 53, "columnas": 18, "actual": "acento" }
+      ]
+    }
+  ]
+}

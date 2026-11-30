@@ -17,24 +17,19 @@ object Buds {
     const val ACTION_BATTERY = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
     private const val EXTRA_BATTERY = "android.bluetooth.device.extra.BATTERY_LEVEL"
 
-    class Reading(
-        val name: String? = null, val level: Int? = null, val left: Int? = null,
-        val right: Int? = null, val case: Int? = null, val message: String = "",
-    )
-
     fun allowed(ctx: Context) =
         ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
-    fun read(ctx: Context): Reading {
-        if (!allowed(ctx)) return Reading(message = "Falta permiso")
+    fun read(ctx: Context): Faces.Earbuds {
+        if (!allowed(ctx)) return Faces.Earbuds(message = "Falta permiso")
         return try {
             val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
             val device = adapter?.bondedDevices?.firstOrNull {
                 it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO && connected(it)
-            } ?: return Reading(message = "Sin conexión")
+            } ?: return Faces.Earbuds(message = "Sin conexión")
             val level = hidden(device, "getBatteryLevel") as? Int
-            val saved = Prefs.of(ctx).getInt("battery_" + device.address, -1)
-            Reading(
+            val saved = Store.prefs(ctx).getInt("battery_" + device.address, -1)
+            Faces.Earbuds(
                 name = device.alias ?: device.name ?: "Bluetooth",
                 level = level?.takeIf { it in 0..100 } ?: saved.takeIf { it in 0..100 },
                 left = metadata(device, 10),
@@ -43,7 +38,7 @@ object Buds {
                 message = "Sin dato de batería",
             )
         } catch (e: SecurityException) {
-            Reading(message = "Falta permiso")
+            Faces.Earbuds(message = "Falta permiso")
         }
     }
 
@@ -68,7 +63,7 @@ object Buds {
     fun remember(ctx: Context, intent: Intent) {
         val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
         val level = intent.getIntExtra(EXTRA_BATTERY, -1)
-        Prefs.of(ctx).edit().putInt("battery_" + device.address, level).apply()
+        Store.prefs(ctx).edit().putInt("battery_" + device.address, level).apply()
     }
 }
 
@@ -76,6 +71,7 @@ object Buds {
 class BudsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Buds.ACTION_BATTERY) Buds.remember(context, intent)
-        BudsWidget.update(context)
+        Widgets.update(context, Kind.BUDS)
+        Widgets.updatePlugins(context, Permission.EARBUDS)
     }
 }

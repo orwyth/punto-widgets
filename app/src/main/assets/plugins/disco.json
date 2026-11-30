@@ -1,0 +1,29 @@
+{
+  "formato": 1,
+  "id": "punto.disco",
+  "nombre": "Disco",
+  "autor": "Punto",
+  "version": 1,
+  "descripcion": "Un disco de puntos que avanza con la canción",
+  "permisos": ["musica"],
+  "tocar": "nada",
+  "disenos": [
+    {
+      "elementos": [
+        { "tipo": "anillo", "x": 15, "y": 0, "ancho": 70, "alto": 70, "valor": "{progresoMusica}", "cantidad": 32, "actual": "acento" },
+        { "tipo": "matriz", "x": 36, "y": 21, "ancho": 28, "alto": 28, "filas": ["..####", "..#..#", "..#..#", "..#..#", "###.##", "###.##"] },
+        { "tipo": "texto", "x": 0, "y": 75, "ancho": 100, "alto": 13, "texto": "{cancion}", "negrita": true },
+        { "tipo": "texto", "x": 0, "y": 89, "ancho": 100, "alto": 11, "texto": "{artista}", "color": "tenue" }
+      ]
+    },
+    {
+      "proporcionMinima": 1.7,
+      "elementos": [
+        { "tipo": "anillo", "x": 0, "y": 0, "ancho": 34, "alto": 100, "valor": "{progresoMusica}", "cantidad": 32, "actual": "acento" },
+        { "tipo": "matriz", "x": 11, "y": 32, "ancho": 12, "alto": 36, "filas": ["..####", "..#..#", "..#..#", "..#..#", "###.##", "###.##"] },
+        { "tipo": "texto", "x": 39, "y": 24, "ancho": 61, "alto": 25, "texto": "{cancion}", "alinear": "izquierda", "negrita": true },
+        { "tipo": "texto", "x": 39, "y": 55, "ancho": 61, "alto": 20, "texto": "{artista}", "alinear": "izquierda", "color": "tenue" }
+      ]
+    }
+  ]
+}

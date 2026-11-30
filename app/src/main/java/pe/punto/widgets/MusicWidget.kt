@@ -4,11 +4,6 @@ import android.content.Context
 import android.content.Intent
 
 class MusicWidget : BaseWidget() {
-    override fun draw(ctx: Context) {
-        Media.start(ctx)
-        Media.render(ctx)
-    }
-
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             PREVIOUS, TOGGLE, NEXT -> Media.control(context, intent.action!!)
