@@ -1,38 +1,48 @@
 package pe.punto.widgets
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Intent
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Canvas
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
-import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import java.text.Normalizer
+import kotlin.random.Random
 
 /** Personaliza un widget (nuevo o ya colocado) viendo cómo quedará. */
 class EditorActivity : Activity() {
     private class Shape(val label: String, val w: Int, val h: Int)
 
+    private enum class Tab(val title: String) {
+        CONTENT("Contenido"), THEMES("Temas"), COLORS("Colores"), BORDER("Borde"), FORM("Forma")
+    }
+
     private var id = AppWidgetManager.INVALID_APPWIDGET_ID
     private lateinit var kind: Kind
     private var config = Config()
     private var shape = 0
+    private var tab = Tab.THEMES
     private lateinit var shapes: List<Shape>
-    private lateinit var stage: FrameLayout
+    private lateinit var stage: Stage
     private lateinit var sizes: LinearLayout
+    private lateinit var tabs: LinearLayout
     private lateinit var options: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var drawing = false
 
     private val existing get() = id != AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -62,38 +72,49 @@ class EditorActivity : Activity() {
             Shape("2×1", 170, 80), Shape("2×2", 170, 170), Shape("4×1", 340, 80), Shape("4×2", 340, 170),
         )
         shape = savedInstanceState?.getInt(SHAPE) ?: 0
+        val first = if (kind == Kind.PLUGIN) Tab.CONTENT else Tab.THEMES
+        tab = savedInstanceState?.getString(SECTION)?.let { name -> Tab.values().firstOrNull { it.name == name } } ?: first
 
         val root = Ui.column(this)
-        val bar = Ui.row(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        bar.addView(Ui.pill(this, "‹") { finish() }.apply { contentDescription = "Volver" }, Ui.params(this, dp(46), end = 14))
-        bar.addView(Ui.text(this, kind.title, 22f, bold = true))
-        root.addView(bar)
+        root.addView(Ui.topBar(this, kind.title, "Restablecer") {
+            Ui.ask(this, "¿Restablecer apariencia?", "Colores, borde y forma vuelven a como vienen de fábrica.", "Restablecer") {
+                change(config.restyled())
+            }
+        })
 
-        stage = FrameLayout(this).apply {
-            // fondo de color para apreciar la transparencia
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF233047.toInt(), 0xFF4A3150.toInt(), 0xFF1D3A3A.toInt()),
-            ).apply { cornerRadius = dp(28).toFloat() }
+        stage = Stage(this).apply {
+            contentDescription = "Vista previa. Toca para cambiar el fondo de prueba"
+            setOnClickListener { look++ }
         }
-        root.addView(stage, Ui.params(this, height = dp(206)).apply { setMargins(dp(16), 0, dp(16), 0) })
+        val tall = resources.configuration.screenHeightDp >= 700
+        root.addView(stage, Ui.params(this, height = dp(if (tall) 204 else 156)).apply { setMargins(dp(16), 0, dp(16), 0) })
         sizes = Ui.column(this).apply { setPadding(dp(16), dp(10), dp(16), 0) }
         root.addView(sizes)
+        tabs = Ui.column(this).apply { setPadding(dp(16), dp(10), dp(16), 0) }
+        root.addView(tabs)
 
         options = Ui.column(this).apply { setPadding(dp(16), 0, dp(16), dp(20)) }
-        root.addView(ScrollView(this).apply { addView(options) }, Ui.params(this, height = 0, weight = 1f))
+        scroll = ScrollView(this).apply { addView(options) }
+        root.addView(scroll, Ui.params(this, height = 0, weight = 1f))
         root.addView(
-            Ui.pill(this, if (existing) "Guardar" else "Añadir a inicio", true) { if (existing) save() else pin() },
-            Ui.params(this).apply { setMargins(dp(16), dp(8), dp(16), dp(10)) },
+            Ui.button(this, if (existing) "Guardar cambios" else "Añadir a inicio", Ui.Look.PRIMARY) {
+                if (existing) save() else pin()
+            },
+            Ui.params(this).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) },
         )
-        Ui.fitSystem(this, root)
+        Ui.fitSystem(this, root) { keyboard ->
+            val visibility = if (keyboard) View.GONE else View.VISIBLE
+            sizes.visibility = visibility
+        }
         setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
         if (::options.isInitialized) {
-            if (kind == Kind.PLUGIN && config.plugin == null) config = config.copy(plugin = PluginStore.all(this).firstOrNull()?.id)
+            if (kind == Kind.PLUGIN && config.plugin?.let { PluginStore.get(this, it) } == null) {
+                config = config.copy(plugin = PluginStore.all(this).firstOrNull()?.id)
+            }
             Media.start(this)
             build()
         }
@@ -103,6 +124,7 @@ class EditorActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putString(CONFIG, config.toJson())
         outState.putInt(SHAPE, shape)
+        outState.putString(SECTION, tab.name)
     }
 
     private fun result() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -112,107 +134,313 @@ class EditorActivity : Activity() {
         build()
     }
 
+    /** cambio continuo (deslizadores, selector): solo se redibuja la vista previa, una vez por cuadro */
+    private fun live(new: Config) {
+        config = new
+        if (drawing) return
+        drawing = true
+        stage.postOnAnimation {
+            drawing = false
+            drawPreview()
+        }
+    }
+
     private fun drawPreview() {
         val s = shapes[shape.coerceIn(0, shapes.lastIndex)]
         stage.removeAllViews()
-        val view = Ui.preview(this, s.w, s.h, Ui.screenWidth(this) - 56, 186) { Widgets.views(this, kind, config, it, 0) }
+        val maxH = resources.configuration.screenHeightDp.let { if (it >= 700) 180 else 134 }
+        val view = Ui.preview(this, s.w, s.h, Ui.screenWidth(this) - 56, maxH) { Widgets.views(this, kind, config, it, 0) }
         stage.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
     }
 
-    private fun section(title: String) = options.addView(Ui.section(this, title))
+    private fun plugin(): Plugin? = config.plugin?.let { PluginStore.get(this, it) }
+
+    private fun available(): List<Tab> = Tab.values().filter {
+        it != Tab.CONTENT || kind == Kind.CLOCK || kind == Kind.DATE || kind == Kind.PLUGIN
+    }
 
     private fun build() {
         drawPreview()
         sizes.removeAllViews()
-        sizes.addView(Ui.chips(this, shapes.map { it.label }, shape) { shape = it; build() })
+        sizes.addView(Ui.chips(this, "tamanos", shapes.map { it.label }, shape) { shape = it; build() })
+        val list = available()
+        if (tab !in list) tab = list.first()
+        tabs.removeAllViews()
+        val bar = Ui.strip(this, "pestanas", list.map { item ->
+            val chosen = item == tab
+            Ui.text(this, item.title, 14f, if (chosen) Ui.TEXT else Ui.DIM, chosen).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(44)
+                setPadding(dp(12), 0, dp(12), 0)
+                // punto rojo bajo la pestaña elegida
+                if (chosen) {
+                    val dot = Ui.oval(Ui.RED).apply { setSize(dp(6), dp(6)) }
+                    setCompoundDrawablesWithIntrinsicBounds(null, null, null, dot)
+                    setPadding(dp(12), dp(6), dp(12), 0)
+                }
+                isSelected = chosen
+                setOnClickListener {
+                    tab = item
+                    build()
+                    scroll.scrollTo(0, 0)
+                }
+            }
+        }, 2)
+        tabs.addView(bar)
         options.removeAllViews()
-        options.addView(
-            Ui.text(this, "Vista previa (puede usar datos de ejemplo). Cambia el tamaño en el inicio manteniendo pulsado el widget.", 12f, Ui.DIM),
-            Ui.params(this, top = 8),
-        )
-        val plugin = config.plugin?.let { PluginStore.get(this, it) }
+        when (tab) {
+            Tab.CONTENT -> content()
+            Tab.THEMES -> themes()
+            Tab.COLORS -> colors()
+            Tab.BORDER -> border()
+            Tab.FORM -> form()
+        }
+    }
 
+    // ---------- piezas
+    private fun add(view: View, top: Int = 0) = options.addView(view, Ui.params(this, top = top))
+
+    private fun section(title: String) = add(Ui.section(this, title))
+
+    private fun note(value: String) = add(Ui.text(this, value, 12f, Ui.DIM), 8)
+
+    private fun chips(key: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit) =
+        add(Ui.chips(this, key, labels, selected, onPick))
+
+    private fun toggle(title: String, detail: String, value: Boolean, set: (Boolean) -> Config) =
+        add(Toggle.row(this, title, detail, value) { change(set(it)) }, 6)
+
+    private fun slider(title: String, low: Int, high: Int, value: Int, unit: String, set: (Int) -> Config) {
+        val line = Ui.row(this)
+        line.addView(Ui.text(this, title, 14f), Ui.params(this, 0, weight = 1f))
+        val number = Ui.text(this, "$value$unit", 13f, Ui.DIM).apply { typeface = android.graphics.Typeface.MONOSPACE }
+        line.addView(number, Ui.params(this, Ui.WRAP))
+        add(line, 14)
+        add(DotSlider(this, low, high, value) {
+            number.text = "$it$unit"
+            live(set(it))
+        }.apply { contentDescription = title })
+    }
+
+    /**
+     * Fila para elegir un color: opción [none] (automático o ninguno), selector libre y colores sugeridos.
+     */
+    private fun colorRow(
+        key: String, title: String, value: Int?, presets: Collection<Int>, none: String? = null,
+        set: (Config, Int?) -> Config,
+    ) {
+        add(Ui.text(this, title, 14f), 14)
+        val views = ArrayList<View>()
+        if (none != null) {
+            views.add(Ui.button(this, none, if (value == null) Ui.Look.PRIMARY else Ui.Look.SECONDARY) {
+                change(set(config, null))
+            }.apply {
+                textSize = 12f
+                minHeight = dp(40)
+            })
+        }
+        views.add(Swatch(this, null, false).apply {
+            contentDescription = "$title: elegir cualquier color"
+            setOnClickListener {
+                val base = config
+                ColorPicker.show(this@EditorActivity, title, value, none, { live(set(base, it)) }) { accepted ->
+                    if (!accepted) config = base
+                    build()
+                }
+            }
+        })
+        val colors = if (value != null && value !in presets) listOf(value) + presets else presets.toList()
+        for (c in colors) views.add(Swatch(this, c, c == value).apply {
+            contentDescription = ColorMath.hex(c)
+            setOnClickListener { change(set(config, c)) }
+        })
+        add(Ui.strip(this, key, views, 6), 8)
+    }
+
+    // ---------- Temas
+    private fun themes() {
+        add(Ui.button(this, "🌈  Combinar al azar") { change(Theme.random(Random.Default).apply(config)) }, 14)
+        note("Cada toque crea una combinación nueva. Luego puedes ajustar cada color.")
+        val width = (Ui.screenWidth(this) - 32 - 12) / 2
+        Theme.ALL.chunked(2).forEach { pair ->
+            val line = Ui.row(this)
+            pair.forEachIndexed { i, theme -> line.addView(themeCard(theme, width), Ui.params(this, 0, end = if (i == 0) 12 else 0, weight = 1f)) }
+            if (pair.size == 1) line.addView(View(this), Ui.params(this, 0, 1, weight = 1f))
+            add(line, 12)
+        }
+    }
+
+    private fun themeCard(theme: Theme, widthDp: Int): View {
+        val size = Size.of(this, widthDp, 76)
+        val style = theme.apply(Config()).style(this)
+        val bmp = Faces.background(size.w, size.h, style, size.d)
+        val c = Canvas(bmp)
+        Faces.label(c, theme.name, 16 * size.d, size.h - 16 * size.d, 14 * size.d, style.fg, size.w * 0.8f, bold = true)
+        c.drawCircle(size.w - 20 * size.d, 20 * size.d, 6 * size.d, Faces.paint(style.accent))
+        Faces.dots(c, "12", 16 * size.d, 14 * size.d, 3 * size.d, style)
+        return ImageView(this).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_XY
+            contentDescription = "Tema ${theme.name}"
+            minimumHeight = dp(76)
+            setOnClickListener { change(theme.apply(config)) }
+        }
+    }
+
+    // ---------- Colores
+    private fun colors() {
+        section("Fondo")
+        if (config.photo != null) note("Hay una foto puesta: elegir un color la quita.")
+        colorRow("fondo", "Color principal", if (config.photo == null) config.background else null, Palette.BACKGROUNDS.values) { c, v ->
+            if (v == null) c else c.copy(background = v, photo = null)
+        }
+        colorRow("fondo2", "Segundo color (degradado)", config.background2, Palette.ACCENTS.values, "Ninguno") { c, v ->
+            c.copy(background2 = v, background3 = if (v == null) null else c.background3, photo = if (v == null) c.photo else null)
+        }
+        if (config.background2 != null) {
+            colorRow("fondo3", "Tercer color", config.background3, Palette.ACCENTS.values, "Ninguno") { c, v -> c.copy(background3 = v) }
+            add(Ui.text(this, "Dirección del degradado", 14f), 14)
+            chips("direccion", listOf("Vertical", "Horizontal", "Diagonal"), config.direction) { change(config.copy(direction = it)) }
+        }
+        slider("Opacidad del fondo", 0, 100, config.opacity, "%") { config.copy(opacity = it) }
+        val photo = Ui.row(this)
+        photo.addView(Ui.button(this, if (config.photo == null) "Usar una foto" else "Cambiar foto") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            startActivityForResult(pick, PHOTO)
+        }, Ui.params(this, 0, end = if (config.photo == null) 0 else 10, weight = 1f))
+        if (config.photo != null) {
+            photo.addView(Ui.button(this, "Quitar foto") { change(config.copy(photo = null)) }, Ui.params(this, 0, weight = 1f))
+        }
+        add(photo, 12)
+
+        section("Texto y detalles")
+        colorRow("texto", "Texto y puntos", config.textColor, Palette.TEXTS.values, "Auto") { c, v -> c.copy(textColor = v) }
+        colorRow("acento", "Acento", config.accent, Palette.ACCENTS.values) { c, v -> if (v == null) c else c.copy(accent = v) }
+    }
+
+    // ---------- Borde
+    private fun border() {
+        section("Borde del widget")
+        slider("Grosor", 0, 10, config.borderWidth, " dp") { config.copy(borderWidth = it) }
+        slider("Opacidad del borde", 0, 100, config.borderOpacity, "%") { config.copy(borderOpacity = it) }
+        colorRow("borde", "Color", config.borderColor, Palette.ACCENTS.values, "Auto") { c, v ->
+            // un color elegido se ve de inmediato aunque el borde estuviera casi invisible
+            c.copy(borderColor = v, borderOpacity = if (v != null && c.borderOpacity < 40) 100 else c.borderOpacity,
+                borderWidth = c.borderWidth.coerceAtLeast(1))
+        }
+        colorRow("borde2", "Segundo color (degradado)", config.borderColor2, Palette.ACCENTS.values, "Ninguno") { c, v ->
+            c.copy(borderColor2 = v, borderOpacity = if (v != null && c.borderOpacity < 40) 100 else c.borderOpacity,
+                borderWidth = c.borderWidth.coerceAtLeast(1))
+        }
+
+        section("Esquinas")
+        toggle("Redondeo automático", "Se ajusta al tamaño del widget", config.radius < 0) {
+            config.copy(radius = if (it) -1 else 24)
+        }
+        if (config.radius >= 0) slider("Redondeo", 0, 80, config.radius, " dp") { config.copy(radius = it) }
+        note("Algunos lanzadores recortan además las esquinas de todos los widgets.")
+    }
+
+    // ---------- Forma
+    private fun form() {
+        val plugin = plugin()
+        val layouts = when (kind) {
+            Kind.CLOCK -> listOf("Apilado", "En línea")
+            Kind.DATE -> listOf("Tira", "Calendario", "Cuadrado")
+            Kind.BUDS -> listOf("Horizontal", "Vertical", "Número", "Dibujo")
+            Kind.MUSIC -> listOf("Fila", "Completa", "Alta")
+            Kind.PLUGIN -> plugin?.layouts?.takeIf { it.size > 1 || plugin.code != null }.orEmpty()
+        }
+        if (layouts.isNotEmpty()) {
+            section("Distribución")
+            val labels = listOf("Automática") + layouts
+            chips("distribucion", labels, config.layout.coerceIn(0, labels.lastIndex)) { change(config.copy(layout = it)) }
+            note("Automática se adapta al tamaño. Cualquier otra se mantiene aunque cambies el tamaño.")
+        }
+        slider("Margen interior", 40, 200, config.margin, "%") { config.copy(margin = it) }
+
+        val earbuds = kind == Kind.BUDS || (kind == Kind.PLUGIN && plugin?.permissions?.contains(Permission.EARBUDS) == true)
+        if (earbuds || kind == Kind.MUSIC) {
+            section(if (earbuds) "Auriculares" else "Carátula")
+            if (kind == Kind.MUSIC) toggle("Mostrar carátula", "Imagen del álbum", config.cover) { config.copy(cover = it) }
+            if (kind != Kind.MUSIC || config.cover) {
+                toggle(
+                    "Contenedor", if (earbuds) "Placa detrás del dibujo" else "Fondo cuando no hay imagen", config.plate,
+                ) { config.copy(plate = it) }
+                if (config.plate) {
+                    colorRow("placa", "Color del contenedor", config.plateColor, Palette.BACKGROUNDS.values, "Auto") { c, v ->
+                        c.copy(plateColor = v)
+                    }
+                }
+            }
+            if (earbuds) {
+                add(Ui.text(this, "Dibujo", 14f), 14)
+                chips("dibujo", EarbudArt.NAMES, config.icon) { change(config.copy(icon = it)) }
+            }
+        }
+
+        if (kind != Kind.PLUGIN) {
+            section("Detalles")
+            if (kind != Kind.DATE) {
+                val detail = when (kind) {
+                    Kind.CLOCK -> "Ciudad, nombre o AM/PM"
+                    Kind.MUSIC -> "Nombre del artista"
+                    else -> "Nombre y detalle de batería"
+                }
+                toggle("Textos secundarios", detail, config.labels) { config.copy(labels = it) }
+            }
+            if (kind == Kind.CLOCK || kind == Kind.DATE) {
+                toggle("Punto de acento", if (kind == Kind.DATE) "En la distribución cuadrada" else "En la esquina", config.dot) {
+                    config.copy(dot = it)
+                }
+            }
+        }
+    }
+
+    // ---------- Contenido
+    private fun content() {
         if (kind == Kind.PLUGIN) {
             section("Plugin")
             val all = PluginStore.all(this)
-            if (all.isEmpty()) {
-                options.addView(Ui.pill(this, "Instalar un plugin") {
-                    startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.TAB, 2))
-                })
-            } else {
-                options.addView(Ui.chips(this, all.map { it.name }, all.indexOfFirst { it.id == config.plugin }) {
-                    change(config.copy(plugin = all[it].id))
-                })
+            if (all.isEmpty()) note("Todavía no hay plugins instalados.")
+            else chips("plugins", all.map { it.name }, all.indexOfFirst { it.id == config.plugin }) {
+                change(config.copy(plugin = all[it].id, layout = 0))
+            }
+            plugin()?.let { if (it.description.isNotEmpty()) note(it.description) }
+            add(Ui.button(this, "Instalar o crear plugins") {
+                startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.TAB, 2))
+            }, 14)
+        }
+        section("Zona horaria")
+        val zone = config.zone?.let { "${Time.city(it)} · ${Time.offset(it)}" } ?: "Hora del teléfono"
+        add(Ui.button(this, "$zone  ›") { pickZone() })
+        if (kind != Kind.DATE) {
+            section("Formato")
+            val values = listOf(0, 24, 12)
+            chips("formato", listOf("Automático", "24 h", "12 h"), values.indexOf(config.hours)) {
+                change(config.copy(hours = values[it]))
             }
         }
-
-        section("Fondo")
-        options.addView(Ui.swatches(this, Palette.BACKGROUNDS, if (config.photo == null) config.background else null) {
-            change(config.copy(background = it, photo = null))
-        })
-        val photo = Ui.row(this)
-        photo.addView(Ui.pill(this, if (config.photo == null) "Usar una foto" else "Cambiar foto") {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-            startActivityForResult(pick, PHOTO)
-        }, Ui.params(this, Ui.WRAP, end = 8))
-        if (config.photo != null) photo.addView(Ui.pill(this, "Quitar foto") { change(config.copy(photo = null)) })
-        options.addView(photo, Ui.params(this, top = 12))
-
-        val opacity = Ui.section(this, "Opacidad · ${config.opacity}%")
-        options.addView(opacity)
-        options.addView(SeekBar(this).apply {
-            max = 100
-            progress = config.opacity
-            contentDescription = "Opacidad"
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    config = config.copy(opacity = value)
-                    opacity.text = "OPACIDAD · $value%"
-                }
-
-                override fun onStartTrackingTouch(bar: SeekBar) {}
-
-                override fun onStopTrackingTouch(bar: SeekBar) = drawPreview()
-            })
-        })
-
-        section("Color de acento")
-        options.addView(Ui.swatches(this, Palette.ACCENTS, config.accent) { change(config.copy(accent = it)) })
-
-        if (kind == Kind.CLOCK || kind == Kind.DATE || kind == Kind.PLUGIN) {
-            section("Zona horaria")
-            val zone = config.zone?.let { "${Time.city(it)} · ${Time.offset(it)}" } ?: "Hora del teléfono"
-            options.addView(Ui.pill(this, zone) { pickZone() })
-            if (kind != Kind.DATE) {
-                section("Formato")
-                val values = listOf(0, 24, 12)
-                options.addView(Ui.chips(this, listOf("Automático", "24 h", "12 h"), values.indexOf(config.hours)) {
-                    change(config.copy(hours = values[it]))
-                })
-            }
-            if (kind != Kind.PLUGIN) {
-                section("Nombre (opcional)")
-                options.addView(EditText(this).apply {
-                    hint = "Por ejemplo: Mamá"
-                    setText(config.caption)
-                    setTextColor(Ui.TEXT)
-                    setHintTextColor(Ui.DIM)
-                    setSingleLine()
-                    filters = arrayOf(InputFilter.LengthFilter(18))
-                    addTextChangedListener(watcher {
-                        config = config.copy(caption = it)
-                        drawPreview()
-                    })
-                })
-            }
-        }
-
-        if (kind == Kind.BUDS || (kind == Kind.PLUGIN && plugin?.permissions?.contains(Permission.EARBUDS) == true)) {
-            section("Dibujo de auriculares")
-            options.addView(Ui.chips(this, EarbudArt.NAMES, config.icon) { change(config.copy(icon = it)) })
+        if (kind != Kind.PLUGIN) {
+            section("Nombre (opcional)")
+            add(field("Por ejemplo: Mamá", config.caption, 18) { live(config.copy(caption = it)) })
         }
     }
+
+    private fun field(hintText: String, value: String, max: Int, onText: (String) -> Unit): TextView =
+        EditText(this).apply {
+            hint = hintText
+            setText(value)
+            textSize = 15f
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.DIM)
+            setSingleLine()
+            background = Ui.shape(this@EditorActivity, Ui.RAISED, 18, Ui.STROKE)
+            minHeight = dp(50)
+            setPadding(dp(18), 0, dp(18), 0)
+            filters = arrayOf(InputFilter.LengthFilter(max))
+            addTextChangedListener(watcher(onText))
+        }
 
     private fun watcher(onText: (String) -> Unit) = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -227,29 +455,34 @@ class EditorActivity : Activity() {
         val all: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "Hora del teléfono") +
             Time.zones().map { it to "${Time.city(it)} · ${Time.offset(it)}" }
         var shown = all
-        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { it.second }.toMutableList())
-        val list = ListView(this).apply { this.adapter = adapter }
-        val search = EditText(this).apply {
-            hint = "Buscar ciudad"
-            setSingleLine()
+        Ui.sheet(this, "Zona horaria") { body, close ->
+            val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, shown.map { it.second }.toMutableList()) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup) =
+                    (super.getView(position, convertView, parent) as TextView).apply {
+                        setTextColor(Ui.TEXT)
+                        textSize = 15f
+                    }
+            }
+            val list = ListView(this).apply {
+                this.adapter = adapter
+                divider = null
+            }
+            val search = field("Buscar ciudad", "", 40) { query ->
+                val q = plain(query.trim())
+                shown = all.filter { q in plain(it.second) || q in plain(it.first.orEmpty().replace('_', ' ')) }
+                adapter.clear()
+                adapter.addAll(shown.map { it.second })
+            }
+            body.addView(search, Ui.params(this, top = 14))
+            body.addView(list, Ui.params(this, height = dp(340), top = 8, weight = 1f))
+            list.setOnItemClickListener { _, _, position, _ ->
+                close()
+                change(config.copy(zone = shown[position].first))
+            }
         }
-        val box = Ui.column(this).apply { setPadding(dp(16), 0, dp(16), 0) }
-        box.addView(search)
-        box.addView(list, Ui.params(this, height = dp(360)))
-        val dialog = AlertDialog.Builder(this).setTitle("Zona horaria").setView(box).setNegativeButton("Cancelar", null).create()
-        search.addTextChangedListener(watcher { query ->
-            val q = plain(query.trim())
-            shown = all.filter { q in plain(it.second) || q in plain(it.first.orEmpty().replace('_', ' ')) }
-            adapter.clear()
-            adapter.addAll(shown.map { it.second })
-        })
-        list.setOnItemClickListener { _, _, position, _ ->
-            dialog.dismiss()
-            change(config.copy(zone = shown[position].first))
-        }
-        dialog.show()
     }
 
+    // ---------- guardar
     private fun ready(): Boolean {
         if (kind == Kind.PLUGIN && config.plugin == null) {
             Toast.makeText(this, "Primero instala un plugin", Toast.LENGTH_SHORT).show()
@@ -299,6 +532,7 @@ class EditorActivity : Activity() {
         const val PLUGIN = "plugin"
         private const val CONFIG = "config"
         private const val SHAPE = "shape"
+        private const val SECTION = "section"
         private const val PHOTO = 20
     }
 }

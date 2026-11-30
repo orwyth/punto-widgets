@@ -1,10 +1,13 @@
 # Punto Widgets
 
-Widgets de matriz de puntos para Android 12 o superior, en Kotlin y sin dependencias externas.
+Widgets de matriz de puntos para Android 12 o superior, en Kotlin. La única librería externa es Rhino,
+el motor de JavaScript de los plugins.
 Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGINS.md).
 
-- Cada widget tiene su propio fondo (color, foto, opacidad), acento y zona horaria.
-- Los diseños se acomodan al tamaño; la app muestra cómo quedarán antes de añadirlos.
+- Cada widget tiene su propio fondo (color, degradado, foto, opacidad), borde, esquinas, colores de texto
+  y acento, contenedor interior y zona horaria. Hay temas, combinación al azar y selector de cualquier color.
+- Los diseños se acomodan al tamaño o se puede forzar una distribución; la app muestra cómo quedarán.
+- Plugins en JavaScript (editor incluido) o en JSON, con permisos.
 
 ## Compilar con GitHub Actions
 1. Crea un repositorio vacío en GitHub.
@@ -12,6 +15,9 @@ Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGI
 3. Pestaña **Actions** > **Compilar APK**. Si no arrancó solo, pulsa **Run workflow**.
 4. Al terminar en verde, descarga el artefacto `punto-widgets-apk` (un zip con el APK).
 5. Instala el APK en el teléfono y permite "instalar apps desconocidas".
+
+Tras compilar, la tarea **Prueba en teléfono virtual** abre las pantallas, instala un plugin y añade widgets
+en un emulador; deja capturas en el artefacto `capturas`.
 
 ## Firma (recomendado para poder actualizar)
 Sin firma propia, cada compilación usa una clave temporal distinta: hay que **desinstalar la versión

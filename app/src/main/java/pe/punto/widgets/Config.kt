@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.LruCache
 import org.json.JSONObject
 import java.io.File
+import kotlin.random.Random
 
 object Palette {
     val BACKGROUNDS = linkedMapOf(
@@ -19,9 +20,67 @@ object Palette {
         "Verde" to 0xFF2FCB74.toInt(), "Celeste" to 0xFF35B8FF.toInt(), "Lila" to 0xFFA87BFF.toInt(),
         "Rosa" to 0xFFFF5C9D.toInt(),
     )
+    val TEXTS = linkedMapOf(
+        "Blanco" to 0xFFF2F2F2.toInt(), "Negro" to 0xFF141416.toInt(), "Crema" to 0xFFF3E7CE.toInt(),
+        "Menta" to 0xFFB9F5D8.toInt(), "Cielo" to 0xFFBFE3FF.toInt(), "Durazno" to 0xFFFFD2B8.toInt(),
+    )
 }
 
-/** Ajustes propios de un widget colocado. */
+/** Combinación completa de colores lista para aplicar. */
+class Theme(
+    val name: String, val background: Int, val background2: Int?, val accent: Int,
+    val text: Int?, val border: Int?, val borderOpacity: Int = 15,
+    val background3: Int? = null, val border2: Int? = null,
+) {
+    fun apply(c: Config) = c.copy(
+        background = background, background2 = background2, background3 = background3, accent = accent,
+        textColor = text, borderColor = border, borderColor2 = border2, borderOpacity = borderOpacity,
+        borderWidth = c.borderWidth.coerceAtLeast(1), photo = null,
+        opacity = if (c.opacity < 40) 100 else c.opacity,
+    )
+
+    companion object {
+        private fun c(rgb: Long) = (0xFF000000L or rgb).toInt()
+
+        val ALL = listOf(
+            Theme("Punto", c(0x101012), null, c(0xD71921), null, null),
+            Theme("Papel", c(0xF4F4F1), null, c(0xD71921), null, null),
+            Theme("Aurora", c(0x0B1F3A), c(0x1F6F5C), c(0x7CFFB2), null, c(0x7CFFB2), 45, border2 = c(0x6A8CFF)),
+            Theme("Atardecer", c(0x2A1050), c(0x9E2F5C), c(0xFFC857), null, null, background3 = c(0xD9663A)),
+            Theme("Océano", c(0x04121F), c(0x0F4C75), c(0x4FD1FF), c(0xE6F6FF), c(0x4FD1FF), 30),
+            Theme("Arcoíris", c(0x101012), null, c(0xFF5C9D), null, c(0xFF5C9D), 100, border2 = c(0x35B8FF)),
+            Theme("Neón", c(0x08080C), c(0x1B0B2E), c(0xFF2BD6), c(0xDFFBFF), c(0x2BF0FF), 70),
+            Theme("Arena", c(0xEFE3CC), c(0xD9C2A0), c(0xB5442A), c(0x2A2118), null),
+            Theme("Bosque", c(0x0E1F17), null, c(0xFFB347), c(0xE9F2E4), null),
+            Theme("Chicle", c(0xFFD6E8), c(0xCFE0FF), c(0xE0218A), c(0x2B1830), null),
+            Theme("Terminal", c(0x000000), null, c(0x39FF88), c(0x39FF88), c(0x39FF88), 45),
+        )
+
+        /** combinación al azar con armonía de color: tonos vecinos de fondo y acento contrastado */
+        fun random(r: Random): Theme {
+            val hue = r.nextFloat() * 360f
+            val step = (if (r.nextBoolean()) 1 else -1) * (30f + r.nextFloat() * 50f)
+            val contrast = hue + listOf(180f, 150f, 210f, 120f)[r.nextInt(4)]
+            fun hsv(h: Float, s: Float, v: Float) = ColorMath.fromHsv(((h % 360f) + 360f) % 360f, s, v)
+            return if (r.nextInt(4) == 0) {
+                Theme(
+                    "Al azar", hsv(hue, 0.14f, 0.98f), hsv(hue + step, 0.22f, 0.93f), hsv(contrast, 0.85f, 0.72f),
+                    hsv(hue, 0.5f, 0.18f), null,
+                )
+            } else {
+                val ring = r.nextBoolean()
+                Theme(
+                    "Al azar", hsv(hue, 0.7f, 0.16f), hsv(hue + step, 0.65f, 0.34f), hsv(contrast, 0.7f, 1f), null,
+                    if (ring) hsv(contrast, 0.7f, 1f) else null, if (ring) 60 else 15,
+                    if (r.nextBoolean()) hsv(hue + step * 2, 0.6f, 0.45f) else null,
+                    if (ring) hsv(hue + step, 0.6f, 1f) else null,
+                )
+            }
+        }
+    }
+}
+
+/** Ajustes propios de un widget colocado. Los colores null son automáticos. */
 data class Config(
     val background: Int = Palette.BACKGROUNDS.values.first(),
     val opacity: Int = 100,
@@ -32,14 +91,45 @@ data class Config(
     val caption: String = "",       // nombre mostrado en hora y fecha
     val icon: Int = 0,              // dibujo de los auriculares
     val plugin: String? = null,
+    val background2: Int? = null,
+    val direction: Int = 0,
+    val borderColor: Int? = null,
+    val borderWidth: Int = 1,
+    val borderOpacity: Int = 15,
+    val radius: Int = -1,
+    val textColor: Int? = null,
+    val plate: Boolean = true,
+    val plateColor: Int? = null,
+    val margin: Int = 100,
+    val dot: Boolean = true,
+    val labels: Boolean = true,
+    val cover: Boolean = true,
+    val layout: Int = 0,            // 0 = se adapta solo
+    val background3: Int? = null,
+    val borderColor2: Int? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("background", background).put("opacity", opacity).put("accent", accent)
         .put("photo", photo ?: "").put("zone", zone ?: "").put("hours", hours)
         .put("caption", caption).put("icon", icon).put("plugin", plugin ?: "")
+        .putOpt("background2", background2).put("direction", direction)
+        .putOpt("borderColor", borderColor).put("borderWidth", borderWidth)
+        .put("borderOpacity", borderOpacity).put("radius", radius)
+        .putOpt("textColor", textColor).put("plate", plate).putOpt("plateColor", plateColor)
+        .put("margin", margin).put("dot", dot).put("labels", labels).put("cover", cover)
+        .put("layout", layout).putOpt("background3", background3).putOpt("borderColor2", borderColor2)
         .toString()
 
-    fun style(ctx: Context) = Style(background, opacity, accent, photo?.let { Photos.load(ctx, it) })
+    fun style(ctx: Context) = Style(
+        background = background, opacity = opacity, accent = accent,
+        photo = photo?.let { Photos.load(ctx, it) }, background2 = background2, direction = direction,
+        borderColor = borderColor, borderWidth = borderWidth, borderOpacity = borderOpacity,
+        radius = radius, background3 = background3, borderColor2 = borderColor2, textColor = textColor, plate = plate, plateColor = plateColor,
+        margin = margin, dot = dot, labels = labels, cover = cover,
+    )
+
+    /** vuelve a la apariencia original sin tocar zona, nombre, plugin ni dibujo */
+    fun restyled() = Config(zone = zone, hours = hours, caption = caption, icon = icon, plugin = plugin)
 
     companion object {
         fun fromJson(text: String?): Config {
@@ -47,11 +137,18 @@ data class Config(
             if (text == null) return base
             return try {
                 val o = JSONObject(text)
+                fun color(key: String) = if (o.has(key)) o.optInt(key) else null
                 Config(
                     o.optInt("background", base.background), o.optInt("opacity", base.opacity),
                     o.optInt("accent", base.accent), o.optString("photo").ifEmpty { null },
                     o.optString("zone").ifEmpty { null }, o.optInt("hours", 0), o.optString("caption"),
                     o.optInt("icon", 0), o.optString("plugin").ifEmpty { null },
+                    color("background2"), o.optInt("direction", 0), color("borderColor"),
+                    o.optInt("borderWidth", base.borderWidth), o.optInt("borderOpacity", base.borderOpacity),
+                    o.optInt("radius", -1), color("textColor"), o.optBoolean("plate", true),
+                    color("plateColor"), o.optInt("margin", 100), o.optBoolean("dot", true),
+                    o.optBoolean("labels", true), o.optBoolean("cover", true), o.optInt("layout", 0),
+                    color("background3"), color("borderColor2"),
                 )
             } catch (e: Exception) {
                 base
@@ -71,6 +168,15 @@ object Store {
 
     fun delete(ctx: Context, id: Int) {
         prefs(ctx).edit().remove("widget_$id").apply()
+    }
+
+    /** últimos colores elegidos con el selector */
+    fun recentColors(ctx: Context): List<Int> =
+        prefs(ctx).getString("recientes", "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+
+    fun remember(ctx: Context, color: Int) {
+        val list = (listOf(color) + recentColors(ctx).filter { it != color }).take(10)
+        prefs(ctx).edit().putString("recientes", list.joinToString(",")).apply()
     }
 }
 

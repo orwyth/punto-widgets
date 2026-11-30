@@ -18,7 +18,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Punto"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Punto">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -35,6 +35,11 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".CodeActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".MediaService"

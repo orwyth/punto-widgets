@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Prueba de humo en un emulador: abre cada pantalla, instala un plugin con código y añade widgets."""
+import glob
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "pe.punto.widgets"
+passed, failed, warned = [], [], []
+os.makedirs("capturas", exist_ok=True)
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True, errors="replace", timeout=240)
+
+
+def sh(command):
+    return adb("shell", command).stdout
+
+
+def screenshot(name):
+    with open(f"capturas/{name}.png", "wb") as out:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=out, timeout=60)
+
+
+def nodes():
+    for _ in range(4):
+        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        try:
+            return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml").stdout).iter("node"))
+        except ET.ParseError:
+            time.sleep(1.5)
+    return []
+
+
+def find(pattern):
+    for node in nodes():
+        if re.search(pattern, node.get("text", "")) or re.search(pattern, node.get("content-desc", "")):
+            return node
+    return None
+
+
+def swipe_up():
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    sh(f"input swipe {width // 2} {int(height * 0.72)} {width // 2} {int(height * 0.40)} 400")
+    time.sleep(1)
+
+
+def look(pattern, scrolls=0):
+    for attempt in range(scrolls + 1):
+        node = find(pattern)
+        if node is not None:
+            return node
+        if attempt < scrolls:
+            swipe_up()
+    return None
+
+
+def tap(pattern, scrolls=0, wait=2.0):
+    node = look(pattern, scrolls)
+    if node is None:
+        return False
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    time.sleep(wait)
+    return True
+
+
+def check(name, ok, detail=""):
+    (passed if ok else failed).append(name + (f" ({detail})" if detail and not ok else ""))
+    print(("OK    " if ok else "FALLO ") + name + " " + detail, flush=True)
+    if not ok:
+        screenshot("fallo-" + re.sub(r"\W+", "-", name))
+    return ok
+
+
+def start(activity, extras=""):
+    sh(f"am start -W -S -n {PKG}/.{activity} {extras}")
+    time.sleep(4)
+
+
+def crashes():
+    text = adb("logcat", "-d", "-b", "crash").stdout
+    return text if PKG in text else ""
+
+
+def alive(name):
+    trace = crashes()
+    if trace:
+        check(name + ": sin cierres", False, " | ".join(trace.splitlines()[:25]))
+        adb("logcat", "-b", "crash", "-c")
+
+
+def widgets_of(provider):
+    """cuántos widgets de ese tipo hay colocados"""
+    dump = sh("dumpsys appwidget")
+    placed = dump.split("\nWidgets:", 1)[-1].split("\nHosts:", 1)[0]
+    return placed.count(f"{PKG}/{PKG}.{provider}")
+
+
+def pin(provider, name):
+    before = widgets_of(provider)
+    if not tap(r"^Añadir a inicio$", wait=4):
+        check(f"{name}: botón de añadir", False)
+        return
+    screenshot(f"dialogo-{provider}")
+    if not tap(r"(?i)^(add automatically|add to home screen|add)$", wait=5):
+        warned.append(f"{name}: no se encontró el botón del diálogo del sistema")
+        sh("input keyevent KEYCODE_BACK")
+        return
+    check(f"{name}: widget añadido", widgets_of(provider) > before)
+    alive(name)
+
+
+def main():
+    apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
+    result = adb("install", "-r", apk)
+    if not check("instalación", "Success" in result.stdout, result.stdout + result.stderr):
+        return
+    sh(f"pm grant {PKG} android.permission.BLUETOOTH_CONNECT")
+    sh(f"cmd notification allow_listener {PKG}/{PKG}.MediaService")
+    adb("logcat", "-c")
+    adb("logcat", "-b", "crash", "-c")
+    adb("logcat", "-G", "8M")
+
+    for tab, expected in enumerate(["Elige un widget", "Toca un widget", "Crear con código", "Permisos y datos"]):
+        start("MainActivity", f"--ei tab {tab}")
+        screenshot(f"pestana-{tab}")
+        check(f"pestaña {tab}", look(expected) is not None)
+        alive(f"pestaña {tab}")
+    check("créditos Syllkom", look(r"github\.com/Syllkom", scrolls=5) is not None)
+    check("créditos Orwyth", look(r"github\.com/Orwyth", scrolls=3) is not None)
+    screenshot("creditos")
+
+    for kind in ["CLOCK", "DATE", "MUSIC", "BUDS", "PLUGIN"]:
+        start("EditorActivity", f"--es kind {kind}")
+        check(f"editor {kind}", look(r"^Añadir a inicio$") is not None)
+        screenshot(f"editor-{kind}")
+        for section in ["Colores", "Borde", "Forma"]:
+            check(f"editor {kind}: {section}", tap(f"^{section}$"))
+            screenshot(f"editor-{kind}-{section}")
+        alive(f"editor {kind}")
+
+    start("EditorActivity", "--es kind CLOCK")
+    tap(r"^Temas$")
+    check("combinar al azar", tap(r"Combinar al azar"))
+    tap(r"^Colores$")
+    if check("abrir selector de color", tap(r"^Color principal: elegir cualquier color$")):
+        screenshot("selector-libre")
+        check("paleta arcoíris", tap(r"Paleta"))
+        screenshot("selector-paleta")
+        check("usar color", tap(r"^Usar color$"))
+    alive("selector de color")
+
+    # el editor de código no es exportado: se abre como administrador del emulador
+    adb("root")
+    adb("wait-for-device")
+    time.sleep(5)
+    start("CodeActivity")
+    screenshot("codigo")
+    status = look(r"^[✓✗]")
+    message = status.get("text") if status is not None else "sin mensaje"
+    if check("motor de JavaScript: plantilla", message.startswith("✓"), message):
+        check("instalar plugin: botón", tap(r"^Instalar$"))
+        screenshot("permisos")
+        check("instalar plugin: permisos", tap(r"^Permitir e instalar$", wait=4))
+        pin("PluginWidget", "plugin con código")
+    alive("editor de código")
+
+    start("MainActivity", "--ei tab 2")
+    time.sleep(3)
+    screenshot("plugins")
+    for kind, provider in [("CLOCK", "ClockWidget"), ("MUSIC", "MusicWidget")]:
+        start("EditorActivity", f"--es kind {kind}")
+        pin(provider, kind)
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(8)
+    screenshot("inicio")
+
+    log = adb("logcat", "-d", "-s", "Punto").stdout
+    for plugin in ["punto.orbita", "punto.pulso", "tunombre.mi-widget"]:
+        check(f"dibuja {plugin}", re.search(rf"plugin {re.escape(plugin)}: \d+ órdenes", log) is not None)
+    problems = [line for line in log.splitlines() if re.search(r" [WE] Punto", line)]
+    if problems:
+        warned.append("avisos de la app: " + " | ".join(problems[:12]))
+    alive("final")
+    if f"ANR in {PKG}" in adb("logcat", "-d").stdout:
+        check("sin bloqueos (ANR)", False)
+
+
+def annotate(level, title, lines):
+    if lines:
+        text = "\n".join(lines).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::{level} title={title}::{text[:6000]}")
+
+
+try:
+    main()
+except Exception as error:  # la prueba misma falló
+    failed.append(f"la prueba se interrumpió: {error!r}")
+annotate("notice", f"Pruebas superadas ({len(passed)})", [", ".join(passed)])
+annotate("warning", "Avisos", warned)
+annotate("error", f"Pruebas fallidas ({len(failed)})", failed)
+sys.exit(1 if failed else 0)

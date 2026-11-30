@@ -17,7 +17,7 @@ object PluginFace {
     fun draw(w: Int, h: Int, s: Style, d: Float, design: Design, values: Map<String, String>, icon: Int): Bitmap {
         val bmp = Faces.background(w, h, s, d)
         val c = Canvas(bmp)
-        val pad = min(14f * d, 0.1f * min(w, h))
+        val pad = Faces.padding(14f, 0.1f, w, h, d, s)
         val iw = (w - 2 * pad) / 100f
         val ih = (h - 2 * pad) / 100f
         for (e in design.elements) {
@@ -99,7 +99,7 @@ object PluginFace {
             }
             "icono" -> {
                 val connected = values["audifonos"] != null
-                Faces.earbudPlate(c, box, d, icon, connected, false)
+                Faces.earbudPlate(c, box, d, s, icon, connected, false)
             }
         }
     }

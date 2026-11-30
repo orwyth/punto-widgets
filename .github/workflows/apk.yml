@@ -32,9 +32,52 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
-        run: gradle assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
+          size=$(stat -c%s app/build/outputs/apk/release/*.apk)
+          echo "::notice title=Tamaño del APK::$size bytes"
+      - name: Resumir errores
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          summary=$(grep -E "^e: |^ERROR|Missing class|What went wrong|^> " "$log" | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Errores de compilación::$summary"
       - uses: actions/upload-artifact@v4
         with:
           name: punto-widgets-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+  # instala el APK en un teléfono virtual y comprueba las pantallas, los plugins y los widgets
+  prueba:
+    name: Prueba en teléfono virtual
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: punto-widgets-apk
+          path: apk
+      - name: Activar aceleración
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: python3 .github/scripts/prueba.py apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          if-no-files-found: ignore

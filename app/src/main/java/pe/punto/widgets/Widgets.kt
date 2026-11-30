@@ -78,20 +78,22 @@ object Widgets {
                 val t = Time.now(config.zone)
                 val hh = Time.hour(ctx, t, config.hours)
                 val mm = Time.minute(t)
-                val bmp = Faces.clock(size.w, size.h, style, size.d, hh, mm, Time.caption(ctx, t, config))
+                val bmp = Faces.clock(
+                    size.w, size.h, style, size.d, hh, mm, Time.caption(ctx, t, config), config.layout,
+                )
                 face(ctx, bmp, open(ctx, 1, Intent(AlarmClock.ACTION_SHOW_ALARMS)), "$hh:$mm")
             }
             Kind.DATE -> {
                 val day = Time.day(Time.now(config.zone), config)
                 val calendar = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
-                val bmp = Faces.date(size.w, size.h, style, size.d, day)
+                val bmp = Faces.date(size.w, size.h, style, size.d, day, config.layout)
                 face(ctx, bmp, open(ctx, 2, calendar), "${day.weekday} ${day.day} ${day.month}")
             }
             Kind.BUDS -> {
-                val bmp = Faces.buds(size.w, size.h, style, size.d, earbuds(ctx, id), config.icon)
+                val bmp = Faces.buds(size.w, size.h, style, size.d, earbuds(ctx, id), config.icon, config.layout)
                 face(ctx, bmp, open(ctx, 3, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)), "Batería de auriculares")
             }
-            Kind.MUSIC -> Media.views(ctx, size, style, sample = id == 0)
+            Kind.MUSIC -> Media.views(ctx, size, style, config.layout, sample = id == 0)
             Kind.PLUGIN -> plugin(ctx, config, style, size, id)
         }
     }
@@ -112,10 +114,50 @@ object Widgets {
         val values = HashMap(Time.variables(ctx, config))
         values.putAll(SAMPLE.filterKeys { PluginRules.VARIABLES[it] in plugin.permissions })
         values.putAll(data(ctx, plugin, config))
-        val design = plugin.designFor(size.w / size.h.toFloat())
-        val bmp = PluginFace.draw(size.w, size.h, config.style(ctx), size.d, design, values, config.icon)
+        val bmp = paint(ctx, plugin, config, config.style(ctx), size, values)
         return face(ctx, bmp, null, plugin.name)
     }
+
+    /** ejecuta un plugin de código con datos de ejemplo y lanza el error si falla */
+    fun test(ctx: Context, plugin: Plugin, config: Config, size: Size): Int {
+        val code = plugin.code ?: return 0
+        val values = HashMap(Time.variables(ctx, config))
+        values.putAll(SAMPLE.filterKeys { PluginRules.VARIABLES[it] in plugin.permissions })
+        return JsEngine.draw(
+            code, size.wDp, size.hDp, config.layout, typed(values), CodeFace.theme(config.style(ctx)),
+        ).size
+    }
+
+    /** dibuja un plugin; si su código falla, el widget muestra el motivo */
+    private fun paint(
+        ctx: Context, plugin: Plugin, config: Config, style: Style, size: Size, values: Map<String, String>,
+    ): Bitmap {
+        val code = plugin.code
+        if (code == null) {
+            val design = plugin.designFor(size.w / size.h.toFloat(), config.layout)
+            return PluginFace.draw(size.w, size.h, style, size.d, design, values, config.icon)
+        }
+        return try {
+            val commands = JsEngine.draw(
+                code, size.wDp, size.hDp, config.layout, typed(values), CodeFace.theme(style),
+            )
+            android.util.Log.d("Punto", "plugin ${plugin.id}: ${commands.size} órdenes")
+            CodeFace.draw(size.w, size.h, style, size.d, commands, config.icon)
+        } catch (e: Exception) {
+            android.util.Log.w("Punto", "plugin ${plugin.id}: ${e.message}")
+            CodeFace.error(size.w, size.h, style, size.d, e.message ?: "Error en el código")
+        }
+    }
+
+    private fun typed(values: Map<String, String>): Map<String, Any> = values.mapValues { (key, value) ->
+        if (key in NUMBERS) value.toIntOrNull() ?: value else value
+    }
+
+    /** datos que los plugins de código reciben como número */
+    private val NUMBERS = setOf(
+        "bateria", "audifonosBateria", "progresoMusica", "porcentajeDia", "porcentajeAño", "diaDelMes",
+        "diasDelMes", "diaDelAño", "diasDelAño", "semana", "año",
+    )
 
     private fun plugin(ctx: Context, config: Config, style: Style, size: Size, id: Int): RemoteViews {
         val plugin = config.plugin?.let { PluginStore.get(ctx, it) }
@@ -130,9 +172,7 @@ object Widgets {
             return face(ctx, bmp, if (id == 0) null else open(ctx, id, edit), "Elegir plugin")
         }
         if (id == 0) return preview(ctx, plugin, config, size)
-        val values = data(ctx, plugin, config)
-        val design = plugin.designFor(size.w / size.h.toFloat())
-        val bmp = PluginFace.draw(size.w, size.h, style, size.d, design, values, config.icon)
+        val bmp = paint(ctx, plugin, config, style, size, data(ctx, plugin, config))
         val tap = when (plugin.tap) {
             "reloj" -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
             "calendario" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)

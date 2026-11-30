@@ -13,15 +13,20 @@ class Element(
     val align: Align, val bold: Boolean, val count: Int, val rows: List<String>,
 )
 
-class Design(val minRatio: Float, val elements: List<Element>)
+class Design(val minRatio: Float, val elements: List<Element>, val name: String)
 
 class Plugin(
     val id: String, val name: String, val author: String, val version: Int, val description: String,
     val permissions: Set<Permission>, val tap: String, val designs: List<Design>,
+    val code: String? = null,                 // plugin de JavaScript
+    val layouts: List<String> = emptyList(),  // formas que se pueden forzar
 ) {
-    /** el diseño pensado para la proporción ancho/alto más cercana por debajo */
-    fun designFor(ratio: Float): Design =
-        designs.filter { it.minRatio <= ratio }.maxByOrNull { it.minRatio } ?: designs.minByOrNull { it.minRatio }!!
+    /**
+     * [forced] 1..n elige un diseño; 0 usa el pensado para la proporción ancho/alto más cercana por debajo
+     */
+    fun designFor(ratio: Float, forced: Int = 0): Design = designs.getOrNull(forced - 1)
+        ?: designs.filter { it.minRatio <= ratio }.maxByOrNull { it.minRatio }
+        ?: designs.minByOrNull { it.minRatio }!!
 }
 
 class PluginError(message: String) : Exception(message)
@@ -72,19 +77,42 @@ object PluginRules {
 
     private fun Map<*, *>.list(key: String): List<*> = this[key] as? List<*> ?: fail("\"$key\" debe ser una lista")
 
+    private fun identity(id: String, name: String) {
+        if (!ID.matches(id)) fail("\"id\" solo admite minúsculas, números, punto, guion (3 a 60)")
+        if (name.isBlank()) fail("el nombre está vacío")
+    }
+
+    private fun permissions(keys: List<*>): Set<Permission> = keys.map { key ->
+        Permission.values().firstOrNull { it.key == key?.toString() } ?: fail("Permiso desconocido: $key")
+    }.toSet()
+
+    private fun tapOf(value: String): String {
+        if (value !in TAPS) fail("la acción al tocar debe ser una de $TAPS")
+        return value
+    }
+
+    /** datos de un plugin de código: lo que declara en su export default */
+    fun parseCode(meta: Map<*, *>, source: String): Plugin {
+        val id = meta.text("id", max = 60)
+        val name = meta.text("name", max = 40).trim()
+        identity(id, name)
+        val declared = meta["permissions"]?.let { permissions(meta.list("permissions")) } ?: emptySet()
+        val layouts = meta["layouts"]?.let { meta.list("layouts") }.orEmpty().map { it.toString().take(18) }
+        if (layouts.size > MAX_DESIGNS) fail("máximo $MAX_DESIGNS layouts")
+        return Plugin(
+            id, name, meta.text("author", "Anónimo", 40), meta.number("version", 1f).toInt(),
+            meta.text("description", "", 160), declared, tapOf(meta.text("tap", "nada")), emptyList(),
+            source, layouts,
+        )
+    }
+
     fun parse(json: Map<*, *>): Plugin {
         if (json.number("formato").toInt() != 1) fail("Formato no compatible: se espera 1")
         val id = json.text("id", max = 60)
-        if (!ID.matches(id)) fail("\"id\" solo admite minúsculas, números, punto, guion (3 a 60)")
         val name = json.text("nombre", max = 40).trim()
-        if (name.isEmpty()) fail("\"nombre\" está vacío")
-
-        val declared = (json["permisos"]?.let { json.list("permisos") } ?: emptyList<Any>()).map { key ->
-            Permission.values().firstOrNull { it.key == key } ?: fail("Permiso desconocido: $key")
-        }.toSet()
-
-        val tap = json.text("tocar", "nada")
-        if (tap !in TAPS) fail("\"tocar\" debe ser uno de $TAPS")
+        identity(id, name)
+        val declared = json["permisos"]?.let { permissions(json.list("permisos")) } ?: emptySet()
+        val tap = tapOf(json.text("tocar", "nada"))
 
         val rawDesigns = json.list("disenos")
         if (rawDesigns.isEmpty() || rawDesigns.size > MAX_DESIGNS) fail("Debe haber de 1 a $MAX_DESIGNS diseños")
@@ -103,11 +131,11 @@ object PluginRules {
             if (parsed.count { it.color == "acento" || it.current == "acento" } > 1) {
                 fail("Diseño ${i + 1}: solo un elemento puede usar el color de acento")
             }
-            Design(map.number("proporcionMinima", 0f), parsed)
+            Design(map.number("proporcionMinima", 0f), parsed, map.text("nombre", "Diseño ${i + 1}", 18))
         }
         return Plugin(
             id, name, json.text("autor", "Anónimo", 40), json.number("version", 1f).toInt(),
-            json.text("descripcion", "", 160), declared, tap, designs,
+            json.text("descripcion", "", 160), declared, tap, designs, layouts = designs.map { it.name },
         )
     }
 

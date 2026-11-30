@@ -27,3 +27,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## Rhino (motor de JavaScript)
+
+Mozilla Rhino 1.7.15.1 — https://github.com/mozilla/rhino
+Se usa sin modificaciones para ejecutar los plugins con código. Licencia Mozilla Public License 2.0:
+https://www.mozilla.org/MPL/2.0/ — el código fuente está en el enlace del proyecto.

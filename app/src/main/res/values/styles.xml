@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Punto" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FFD71921</item>
+        <item name="android:colorControlActivated">#FFD71921</item>
+        <item name="android:colorControlNormal">#FF8E8E97</item>
+        <item name="android:textColorHighlight">#66D71921</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:statusBarColor">@color/app_background</item>
+        <item name="android:navigationBarColor">@color/app_background</item>
+    </style>
+</resources>

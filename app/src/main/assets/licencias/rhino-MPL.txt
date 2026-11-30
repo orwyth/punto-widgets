@@ -1,0 +1,3 @@
+Mozilla Rhino 1.7.15.1, sin modificaciones.
+Código fuente: https://github.com/mozilla/rhino
+Licencia: Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/

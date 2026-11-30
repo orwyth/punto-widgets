@@ -2,26 +2,28 @@ package pe.punto.widgets
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
-import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
+import android.widget.TextView
 import android.widget.Toast
 
 /** Pantalla principal con cuatro pestañas. */
 class MainActivity : Activity() {
-    private val tabs = listOf("Widgets", "Míos", "Plugins", "Ajustes")
+    private class Page(val title: String, val icon: List<String>)
+
+    private val pages = listOf(
+        Page("Widgets", DotIcon.WIDGETS), Page("Míos", DotIcon.MINE),
+        Page("Plugins", DotIcon.PLUGINS), Page("Ajustes", DotIcon.SETTINGS),
+    )
     private var tab = 0
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
@@ -38,9 +40,9 @@ class MainActivity : Activity() {
         root.addView(scroll, Ui.params(this, height = 0, weight = 1f))
         navigation = Ui.row(this).apply {
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = Ui.shape(this@MainActivity, Ui.CARD, 30, Ui.STROKE)
+            background = Ui.shape(this@MainActivity, Ui.CARD, 36, Ui.STROKE)
         }
-        root.addView(navigation, Ui.params(this).apply { setMargins(dp(16), dp(6), dp(16), dp(10)) })
+        root.addView(navigation, Ui.params(this).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
         Ui.fitSystem(this, root)
         setContentView(root)
         Photos.clean(this)
@@ -58,6 +60,11 @@ class MainActivity : Activity() {
         publishPickerPreviews()
     }
 
+    private fun go(page: Int) {
+        tab = page
+        show(false)
+    }
+
     private fun show(keepScroll: Boolean = true) {
         val y = if (keepScroll) scroll.scrollY else 0
         content.removeAllViews()
@@ -68,33 +75,31 @@ class MainActivity : Activity() {
             else -> settings()
         }
         navigation.removeAllViews()
-        tabs.forEachIndexed { i, name ->
-            val item = Ui.pill(this, name, i == tab) {
-                tab = i
-                show(false)
-            }
-            item.textSize = 13f
-            item.setPadding(dp(4), dp(8), dp(4), dp(8))
-            if (i != tab) {
-                item.background = null
-                item.setTextColor(Ui.DIM)
-            }
-            navigation.addView(item, Ui.params(this, 0, weight = 1f))
-        }
+        pages.forEachIndexed { i, page -> navigation.addView(navItem(i, page), Ui.params(this, 0, weight = 1f)) }
         scroll.post { scroll.scrollTo(0, y) }
     }
 
+    private fun navItem(index: Int, page: Page): View {
+        val chosen = index == tab
+        val item = Ui.column(this).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(9), 0, dp(7))
+            contentDescription = page.title
+            isSelected = chosen
+        }
+        Ui.touchable(item, Ui.shape(this, if (chosen) Ui.RAISED else 0, 30))
+        item.setOnClickListener { go(index) }
+        item.addView(DotIcon(this, page.icon, if (chosen) Ui.RED else Ui.DIM))
+        item.addView(Ui.text(this, page.title, 11f, if (chosen) Ui.TEXT else Ui.DIM, chosen), Ui.params(this, Ui.WRAP, top = 4))
+        return item
+    }
+
     private fun header(title: String, subtitle: String) {
-        val mark = Faces.bitmap(dp(150), dp(30))
-        Faces.dotsIn(
-            android.graphics.Canvas(mark), title.uppercase(), RectF(0f, 0f, mark.width.toFloat(), mark.height.toFloat()),
-            Style(0, 100, Ui.RED), Ui.TEXT, Align.START,
-        )
-        content.addView(ImageView(this).apply {
-            setImageBitmap(mark)
-            contentDescription = title
-        }, Ui.params(this, Ui.WRAP, top = 18))
-        content.addView(Ui.text(this, subtitle, 14f, Ui.DIM), Ui.params(this, top = 8))
+        val line = Ui.row(this)
+        line.addView(Ui.dotText(this, title, 4.6f), Ui.params(this, Ui.WRAP, end = 10))
+        line.addView(View(this).apply { background = Ui.oval(Ui.RED) }, Ui.params(this, dp(9), dp(9)))
+        content.addView(line, Ui.params(this, top = 22))
+        content.addView(Ui.text(this, subtitle, 14f, Ui.DIM), Ui.params(this, top = 10))
     }
 
     private fun add(view: View, top: Int = 12) = content.addView(view, Ui.params(this, top = top))
@@ -103,11 +108,23 @@ class MainActivity : Activity() {
         startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.KIND, kind.name).putExtra(EditorActivity.PLUGIN, plugin))
     }
 
-    private fun widgetCard(kind: Kind, wDp: Int, hDp: Int, maxW: Int): LinearLayout {
+    /** ancho útil dentro de una tarjeta, en dp */
+    private fun inner() = Ui.screenWidth(this) - 32 - 32
+
+    private fun caption(title: String, detail: String): View {
+        val line = Ui.row(this)
+        val texts = Ui.column(this)
+        texts.addView(Ui.text(this, title, 17f, bold = true))
+        texts.addView(Ui.text(this, detail, 12f, Ui.DIM), Ui.params(this, top = 2))
+        line.addView(texts, Ui.params(this, 0, end = 8, weight = 1f))
+        line.addView(Ui.text(this, "›", 22f, Ui.DIM))
+        return line
+    }
+
+    private fun widgetCard(kind: Kind, wDp: Int, hDp: Int): View {
         val card = Ui.card(this) { edit(kind) }
-        card.addView(Ui.preview(this, wDp, hDp, maxW, hDp) { Widgets.views(this, kind, Config(), it, 0) })
-        card.addView(Ui.text(this, kind.title, 16f, bold = true), Ui.params(this, top = 12))
-        card.addView(Ui.text(this, kind.description, 12f, Ui.DIM).apply { minLines = 2 }, Ui.params(this, top = 2))
+        card.addView(Ui.preview(this, wDp, hDp, inner(), hDp) { Widgets.views(this, kind, Config(), it, 0) })
+        card.addView(caption(kind.title, kind.description), Ui.params(this, top = 14))
         return card
     }
 
@@ -115,28 +132,19 @@ class MainActivity : Activity() {
     private fun gallery() {
         header("Punto", "Elige un widget y hazlo tuyo")
         if (!Media.hasAccess(this) || !Buds.allowed(this)) {
-            val card = Ui.card(this) {
-                tab = 3
-                show(false)
-            }
-            card.addView(Ui.text(this, "● Faltan permisos", 15f, Ui.RED, true))
-            card.addView(Ui.text(this, "Toca para activar música y auriculares", 12f, Ui.DIM), Ui.params(this, top = 2))
+            val card = Ui.card(this) { go(3) }
+            card.addView(caption("●  Faltan permisos", "Toca para activar música y auriculares"))
             add(card, 18)
         }
-        val inner = Ui.screenWidth(this) - 32 - 28
-        val half = (Ui.screenWidth(this) - 32 - 12) / 2 - 28
-        val pair = Ui.row(this).apply { gravity = Gravity.TOP }
-        pair.addView(widgetCard(Kind.CLOCK, 150, 150, half), Ui.params(this, 0, end = 12, weight = 1f))
-        pair.addView(widgetCard(Kind.BUDS, 150, 150, half), Ui.params(this, 0, weight = 1f))
-        add(pair, 18)
-        add(widgetCard(Kind.DATE, 340, 110, inner))
-        add(widgetCard(Kind.MUSIC, 340, 140, inner))
+        add(widgetCard(Kind.CLOCK, 170, 150), 18)
+        add(widgetCard(Kind.DATE, 340, 120))
+        add(widgetCard(Kind.MUSIC, 340, 140))
+        add(widgetCard(Kind.BUDS, 340, 120))
     }
 
     // ---------- pestaña Míos
     private fun mine() {
         header("Míos", "Toca un widget para cambiar solo ese")
-        val inner = Ui.screenWidth(this) - 32 - 28
         var count = 0
         for (kind in Kind.values()) for (id in kind.ids(this)) {
             count++
@@ -145,110 +153,125 @@ class MainActivity : Activity() {
             val card = Ui.card(this) {
                 startActivity(Intent(this, EditorActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
             }
-            card.addView(Ui.preview(this, size.wDp, size.hDp, inner, 200) { Widgets.views(this, kind, config, it, id) })
+            card.addView(Ui.preview(this, size.wDp, size.hDp, inner(), 200) { Widgets.views(this, kind, config, it, id) })
             val name = config.plugin?.let { PluginStore.get(this, it)?.name } ?: kind.title
-            card.addView(Ui.text(this, name, 14f, bold = true), Ui.params(this, top = 10))
-            add(card)
+            card.addView(caption(name, "${size.wDp} × ${size.hDp} dp"), Ui.params(this, top = 12))
+            add(card, if (count == 1) 18 else 12)
         }
-        if (count == 0) add(Ui.text(this, "Todavía no has añadido ningún widget.", 14f, Ui.DIM), 30)
+        if (count == 0) {
+            val card = Ui.card(this)
+            card.addView(Ui.text(this, "Todavía no has añadido ningún widget.", 14f, Ui.DIM))
+            card.addView(Ui.button(this, "Ver widgets", Ui.Look.PRIMARY) { go(0) }, Ui.params(this, top = 14))
+            add(card, 18)
+        }
     }
 
     // ---------- pestaña Plugins
     private fun plugins() {
-        header("Plugins", "Diseños nuevos, con tus permisos")
+        header("Plugins", "Tus diseños, con tus permisos")
+        val create = Ui.card(this) { startActivity(Intent(this, CodeActivity::class.java)) }
+        create.addView(caption("Crear con código", "Escribe tu widget en JavaScript y míralo al momento"))
+        add(create, 18)
         val actions = Ui.row(this)
-        actions.addView(Ui.pill(this, "Importar", true) {
+        actions.addView(Ui.button(this, "Importar archivo", Ui.Look.PRIMARY) {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             startActivityForResult(pick, IMPORT)
-        }, Ui.params(this, 0, end = 8, weight = 1f))
-        actions.addView(Ui.pill(this, "Guardar plantilla") {
-            val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "mi-plugin.json")
-            startActivityForResult(create, TEMPLATE)
-        }, Ui.params(this, 0, weight = 1f))
-        add(actions, 18)
+        }, Ui.params(this, 0, end = 10, weight = 1f))
+        actions.addView(Ui.button(this, "Plantillas") { templates() }, Ui.params(this, 0, weight = 1f))
+        add(actions)
 
         val installed = PluginStore.all(this)
         if (installed.isNotEmpty()) content.addView(Ui.section(this, "Instalados"))
-        for (plugin in installed) add(pluginCard(plugin, null))
+        for (plugin in installed) {
+            add(pluginCard(plugin, null), 0)
+            gap()
+        }
         val examples = PluginStore.examples(this).filter { (p, _) -> installed.none { it.id == p.id } }
         if (examples.isNotEmpty()) content.addView(Ui.section(this, "Ejemplos incluidos"))
-        for ((plugin, source) in examples) add(pluginCard(plugin, source))
+        for ((plugin, source) in examples) {
+            add(pluginCard(plugin, source), 0)
+            gap()
+        }
+    }
+
+    private fun gap() = content.addView(View(this), Ui.params(this, height = dp(12)))
+
+    private fun badge(value: String): TextView = Ui.text(this, value, 10f, Ui.TEXT).apply {
+        typeface = android.graphics.Typeface.MONOSPACE
+        background = Ui.shape(this@MainActivity, Ui.RAISED, 10, Ui.STROKE)
+        setPadding(dp(10), dp(4), dp(10), dp(4))
     }
 
     /** [source] distinto de null: todavía no está instalado */
     private fun pluginCard(plugin: Plugin, source: String?): View {
         val card = Ui.card(this)
-        val inner = Ui.screenWidth(this) - 32 - 28
-        card.addView(Ui.preview(this, 300, 140, inner, 140) { Widgets.preview(this, plugin, Config(), it) })
-        card.addView(Ui.text(this, plugin.name, 17f, bold = true), Ui.params(this, top = 12))
-        card.addView(Ui.text(this, "${plugin.author} · v${plugin.version}", 12f, Ui.DIM))
+        card.addView(Ui.preview(this, 300, 150, inner(), 150) { Widgets.preview(this, plugin, Config(), it) })
+        val title = Ui.row(this)
+        title.addView(Ui.text(this, plugin.name, 17f, bold = true), Ui.params(this, 0, end = 8, weight = 1f))
+        title.addView(badge(if (plugin.code == null) "JSON" else "CÓDIGO"))
+        card.addView(title, Ui.params(this, top = 14))
+        card.addView(Ui.text(this, "${plugin.author} · v${plugin.version}", 12f, Ui.DIM), Ui.params(this, top = 2))
         if (plugin.description.isNotEmpty()) card.addView(Ui.text(this, plugin.description, 13f, Ui.DIM), Ui.params(this, top = 6))
         if (source != null) {
-            card.addView(Ui.pill(this, "Instalar") { confirmInstall(plugin, source) }, Ui.params(this, top = 12))
+            card.addView(Ui.button(this, "Instalar") {
+                PluginSheets.install(this, plugin, source) { show() }
+            }, Ui.params(this, top = 14))
             return card
         }
         val granted = PluginStore.granted(this, plugin)
         for (permission in plugin.permissions) {
-            card.addView(Switch(this).apply {
-                text = "Permiso: ${permission.title}"
-                setTextColor(Ui.TEXT)
-                isChecked = permission in granted
-                setPadding(0, dp(10), 0, 0)
-                setOnCheckedChangeListener { _, allowed ->
-                    PluginStore.grant(this@MainActivity, plugin, permission, allowed)
-                    Widgets.update(this@MainActivity, Kind.PLUGIN)
-                    show()
-                }
-            }, Ui.params(this))
+            card.addView(Toggle.row(this, permission.title, permission.detail, permission in granted) { allowed ->
+                PluginStore.grant(this, plugin, permission, allowed)
+                Widgets.update(this, Kind.PLUGIN)
+                content.post { show() }
+            }, Ui.params(this, top = 8))
         }
         if (plugin.permissions.isEmpty()) card.addView(Ui.text(this, "No pide permisos", 12f, Ui.DIM), Ui.params(this, top = 8))
+        card.addView(Ui.button(this, "Usar en un widget", Ui.Look.PRIMARY) { edit(Kind.PLUGIN, plugin.id) }, Ui.params(this, top = 14))
         val actions = Ui.row(this)
-        actions.addView(Ui.pill(this, "Usar", true) { edit(Kind.PLUGIN, plugin.id) }, Ui.params(this, 0, end = 8, weight = 1f))
-        actions.addView(Ui.pill(this, "Eliminar") {
-            AlertDialog.Builder(this).setTitle("¿Eliminar ${plugin.name}?")
-                .setMessage("Los widgets que lo usan te pedirán elegir otro.")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Eliminar") { _, _ ->
-                    PluginStore.delete(this, plugin.id)
-                    Widgets.update(this, Kind.PLUGIN)
-                    show()
-                }.show()
+        actions.addView(Ui.button(this, "Editar código") {
+            startActivity(Intent(this, CodeActivity::class.java).putExtra(CodeActivity.PLUGIN, plugin.id))
+        }, Ui.params(this, 0, end = 10, weight = 1f))
+        actions.addView(Ui.button(this, "Eliminar", Ui.Look.DANGER) {
+            Ui.ask(this, "¿Eliminar ${plugin.name}?", "Los widgets que lo usan te pedirán elegir otro.", "Eliminar", Ui.Look.DANGER) {
+                PluginStore.delete(this, plugin.id)
+                Store.prefs(this).edit().remove("borrador_${plugin.id}").apply()
+                Widgets.update(this, Kind.PLUGIN)
+                show()
+            }
         }, Ui.params(this, 0, weight = 1f))
-        card.addView(actions, Ui.params(this, top = 12))
+        card.addView(actions, Ui.params(this, top = 10))
         return card
     }
 
-    private fun confirmInstall(plugin: Plugin, source: String) {
-        val old = PluginStore.get(this, plugin.id)
-        val permissions = if (plugin.permissions.isEmpty()) "No pide ningún permiso." else
-            "Podrá leer:\n" + plugin.permissions.joinToString("\n") { "• ${it.title}: ${it.detail}" }
-        val replaces = old?.let { "\n\nReemplaza a \"${it.name}\" (v${it.version}, de ${it.author})." }.orEmpty()
-        AlertDialog.Builder(this)
-            .setTitle("${if (old == null) "Instalar" else "Actualizar"} ${plugin.name}")
-            .setMessage("Autor: ${plugin.author} · v${plugin.version}\n\n$permissions$replaces")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Permitir e instalar") { _, _ ->
-                PluginStore.install(this, plugin, source)
-                Widgets.update(this, Kind.PLUGIN)
-                show()
-            }.show()
+    private fun templates() {
+        Ui.sheet(this, "Guardar una plantilla") { body, close ->
+            body.addView(Ui.text(this, "Edítala en cualquier editor y vuelve a importarla.", 13f, Ui.DIM), Ui.params(this, top = 6))
+            fun option(label: String, request: Int, type: String, name: String) =
+                body.addView(Ui.button(this, label) {
+                    close()
+                    val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(type).putExtra(Intent.EXTRA_TITLE, name)
+                    startActivityForResult(create, request)
+                }, Ui.params(this, top = 12))
+            option("Con código (.js)", TEMPLATE_JS, "application/javascript", "mi-plugin.js")
+            option("Solo datos (.json)", TEMPLATE_JSON, "application/json", "mi-plugin.json")
+        }
     }
 
     private fun importPlugin(uri: Uri) {
         try {
             val text = contentResolver.openInputStream(uri)?.use { PluginStore.read(it) }
                 ?: throw PluginError("No se pudo abrir el archivo")
-            confirmInstall(PluginStore.parse(text), text)
+            PluginSheets.install(this, PluginStore.parse(text), text) { show() }
         } catch (e: Exception) {
-            AlertDialog.Builder(this).setTitle("Este plugin no cumple las reglas")
-                .setMessage(e.message ?: "Archivo no válido").setPositiveButton("Entendido", null).show()
+            Ui.ask(this, "Este plugin no cumple las reglas", e.message ?: "Archivo no válido")
         }
     }
 
     // ---------- pestaña Ajustes
     private fun settings() {
-        header("Ajustes", "Permisos y créditos")
+        header("Ajustes", "Permisos y datos de la app")
         content.addView(Ui.section(this, "Permisos"))
         permission(
             "Música", "Acceso a notificaciones, para ver y controlar lo que suena. No se lee su contenido.",
@@ -263,24 +286,73 @@ class MainActivity : Activity() {
             Ui.text(this, "Abre la información de la app, toca ⋮ y elige \"Permitir ajustes restringidos\".", 13f, Ui.DIM),
             Ui.params(this, top = 4),
         )
-        help.addView(Ui.pill(this, "Información de la app") {
+        help.addView(Ui.button(this, "Información de la app") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         }, Ui.params(this, top = 12))
-        add(help)
+        add(help, 0)
+        about()
+    }
+
+    private fun about() {
         content.addView(Ui.section(this, "Acerca de"))
-        add(Ui.pill(this, "Créditos y licencias") {
-            val license = assets.open("licencias/dotline-MIT.txt").bufferedReader().use { it.readText() }
-            AlertDialog.Builder(this).setTitle("Créditos").setMessage(license).setPositiveButton("Cerrar", null).show()
-        }, 0)
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val card = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        card.addView(Ui.dotText(this, "Punto", 5f), Ui.params(this, Ui.WRAP, top = 8))
+        card.addView(Ui.text(this, "Widgets de matriz de puntos", 15f, bold = true), Ui.params(this, Ui.WRAP, top = 14))
+        card.addView(
+            Ui.text(
+                this,
+                "Hora, fecha, música, auriculares y tus propios diseños en la pantalla de inicio. " +
+                    "Ligera, en tiempo real, sin anuncios y sin conexión a Internet.",
+                13f, Ui.DIM,
+            ).apply { gravity = Gravity.CENTER },
+            Ui.params(this, top = 6),
+        )
+        val facts = Ui.row(this).apply { gravity = Gravity.CENTER }
+        listOf("v${info.versionName}", "Android 12+", "Kotlin").forEach {
+            facts.addView(badge(it), Ui.params(this, Ui.WRAP, end = 6))
+        }
+        card.addView(facts, Ui.params(this, top = 14))
+        add(card, 0)
+
+        content.addView(Ui.section(this, "Creado por"))
+        add(author("Syllkom"), 0)
+        add(author("Orwyth"), 10)
+    }
+
+    private fun author(user: String): View {
+        val card = Ui.card(this) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$user")))
+            } catch (e: Exception) {
+                Toast.makeText(this, "github.com/$user", Toast.LENGTH_LONG).show()
+            }
+        }
+        val line = Ui.row(this)
+        val initial = Ui.dotText(this, user.take(1), 3.4f).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = Ui.oval(Ui.RAISED)
+        }
+        line.addView(initial, Ui.params(this, dp(48), dp(48), end = 14))
+        val texts = Ui.column(this)
+        texts.addView(Ui.text(this, user, 16f, bold = true))
+        texts.addView(Ui.text(this, "github.com/$user", 12f, Ui.DIM))
+        line.addView(texts, Ui.params(this, 0, weight = 1f))
+        line.addView(Ui.text(this, "↗", 18f, Ui.DIM))
+        card.addView(line)
+        return card
     }
 
     private fun permission(title: String, detail: String, ready: Boolean, ask: () -> Unit) {
         val card = Ui.card(this)
-        card.addView(Ui.text(this, (if (ready) "✓ " else "● ") + title, 15f, if (ready) Ui.TEXT else Ui.RED, true))
+        val line = Ui.row(this)
+        line.addView(Ui.text(this, title, 16f, bold = true), Ui.params(this, 0, weight = 1f))
+        line.addView(badge(if (ready) "ACTIVO" else "FALTA").apply { if (!ready) setTextColor(0xFFFF6B70.toInt()) })
+        card.addView(line)
         card.addView(Ui.text(this, detail, 13f, Ui.DIM), Ui.params(this, top = 4))
-        if (!ready) card.addView(Ui.pill(this, "Activar", true) { ask() }, Ui.params(this, top = 12))
+        if (!ready) card.addView(Ui.button(this, "Activar", Ui.Look.PRIMARY) { ask() }, Ui.params(this, top = 12))
         add(card, 0)
-        (card.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
+        gap()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -296,17 +368,18 @@ class MainActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         if (requestCode == IMPORT) importPlugin(uri)
-        if (requestCode == TEMPLATE) {
-            val saved = try {
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    assets.open("plugins/bateria-anillo.json").use { it.copyTo(out) }
-                } != null
-            } catch (e: Exception) {
-                false
-            }
-            val message = if (saved) "Plantilla guardada. Cambia su \"id\" y \"nombre\"." else "No se pudo guardar"
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        val template = when (requestCode) {
+            TEMPLATE_JS -> "plantilla.js"
+            TEMPLATE_JSON -> "plugins/bateria-anillo.json"
+            else -> return
         }
+        val saved = try {
+            contentResolver.openOutputStream(uri)?.use { out -> assets.open(template).use { it.copyTo(out) } } != null
+        } catch (e: Exception) {
+            false
+        }
+        val message = if (saved) "Plantilla guardada. Cambia su identificador y nombre." else "No se pudo guardar"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     /** en Android 15 o superior, el selector de widgets muestra el diseño real */
@@ -319,7 +392,9 @@ class MainActivity : Activity() {
             var all = true
             for (kind in Kind.values().filter { it != Kind.PLUGIN }) {
                 val views = Widgets.views(this, kind, Config(), Size.of(this, kind.w, kind.h), 0)
-                all = manager.setWidgetPreview(kind.component(this), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views) && all
+                all = manager.setWidgetPreview(
+                    kind.component(this), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views,
+                ) && all
             }
             if (all) Store.prefs(this).edit().putLong("previews", version).apply()
         } catch (e: Exception) {
@@ -330,6 +405,7 @@ class MainActivity : Activity() {
     companion object {
         const val TAB = "tab"
         private const val IMPORT = 10
-        private const val TEMPLATE = 11
+        private const val TEMPLATE_JSON = 11
+        private const val TEMPLATE_JS = 12
     }
 }

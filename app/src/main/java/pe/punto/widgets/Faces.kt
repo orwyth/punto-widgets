@@ -2,9 +2,11 @@ package pe.punto.widgets
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.max
 import kotlin.math.min
@@ -61,7 +63,7 @@ object Faces {
         }
         var t = text
         val wide = p.measureText(t)
-        if (wide > maxWidth) p.textSize = size * (maxWidth / wide).coerceAtLeast(0.75f)
+        if (wide > maxWidth) p.textSize = size * (0.98f * maxWidth / wide).coerceAtLeast(0.75f)
         if (p.measureText(t) > maxWidth) {
             while (t.length > 1 && p.measureText("$t…") > maxWidth) t = t.dropLast(1)
             t = "$t…"
@@ -76,16 +78,29 @@ object Faces {
             textSize = size
             typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
         }
-        return p.measureText(text) * 0.75f <= maxWidth
+        return p.measureText(text) * 0.77f <= maxWidth
     }
 
-    fun radius(w: Int, h: Int, d: Float) = min(26f * d, 0.24f * min(w, h))
+    fun radius(w: Int, h: Int, d: Float, s: Style): Float {
+        val max = 0.5f * min(w, h)
+        return if (s.radius < 0) min(26f * d, 0.24f * min(w, h)) else min(s.radius * d, max)
+    }
 
-    /** fondo redondeado: color con transparencia o foto oscurecida */
+    /** margen interior: base proporcional, ajustada por la preferencia del usuario */
+    fun padding(base: Float, ratio: Float, w: Int, h: Int, d: Float, s: Style): Float {
+        val chosen = min(base * d, ratio * min(w, h)) * s.margin.coerceIn(40, 200) / 100f
+        // con esquinas muy redondas el contenido se aparta para no quedar recortado
+        return if (s.radius < 0) chosen else max(chosen, radius(w, h, d, s) * CORNER)
+    }
+
+    /** distancia desde el borde hasta la curva en la diagonal de una esquina */
+    const val CORNER = 0.3f
+
+    /** fondo (color, degradado o foto) y borde, cada uno con su propia transparencia */
     fun background(w: Int, h: Int, s: Style, d: Float): Bitmap {
         val bmp = bitmap(w, h)
         val c = Canvas(bmp)
-        val r = radius(w, h, d)
+        val r = radius(w, h, d, s)
         val box = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val photo = s.photo
         val alpha = (s.opacity.coerceIn(0, 100) * 255) / 100
@@ -96,14 +111,32 @@ object Faces {
             c.drawRect(box, paint((alpha * 45 / 100) shl 24))   // velo para que se lea
             c.restore()
         } else {
-            c.drawRoundRect(box, r, r, paint((s.background and 0x00FFFFFF) or (alpha shl 24)))
+            val fill = paint(Style.withAlpha(s.background, s.opacity))
+            val colors = listOfNotNull(s.background, s.background2, s.background3)
+            if (colors.size > 1) gradient(fill, w, h, s.direction, colors.map { Style.withAlpha(it, s.opacity) })
+            c.drawRoundRect(box, r, r, fill)
         }
-        val line = paint((s.fg and 0x00FFFFFF) or ((alpha * 38 / 255) shl 24)).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = d
+        if (s.borderWidth > 0 && s.borderOpacity > 0) {
+            val width = min(s.borderWidth * d, min(w, h) / 6f)
+            val first = Style.withAlpha(s.borderColor ?: s.fg, s.borderOpacity)
+            val line = paint(first).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = width
+            }
+            s.borderColor2?.let { gradient(line, w, h, 2, listOf(first, Style.withAlpha(it, s.borderOpacity))) }
+            val i = width / 2f
+            c.drawRoundRect(RectF(i, i, w - i, h - i), (r - i).coerceAtLeast(0f), (r - i).coerceAtLeast(0f), line)
         }
-        c.drawRoundRect(RectF(d / 2f, d / 2f, w - d / 2f, h - d / 2f), r, r, line)
         return bmp
+    }
+
+    /** degradado de dos o tres colores: 0 vertical, 1 horizontal, 2 diagonal */
+    private fun gradient(p: Paint, w: Int, h: Int, direction: Int, colors: List<Int>) {
+        val x = if (direction == 0) 0f else w.toFloat()
+        val y = if (direction == 1) 0f else h.toFloat()
+        p.color = 0xFF000000.toInt()
+        val stops = FloatArray(colors.size) { it / (colors.size - 1f) }
+        p.shader = LinearGradient(0f, 0f, x, y, colors.toIntArray(), stops, Shader.TileMode.CLAMP)
     }
 
     /** dibuja [image] llenando [box], recortando lo que sobre */
@@ -119,21 +152,24 @@ object Faces {
     }
 
     private fun accentDot(c: Canvas, w: Int, pad: Float, d: Float, s: Style) {
-        c.drawCircle(w - pad * 0.9f, pad * 0.9f, min(3.5f * d, pad * 0.35f), paint(s.accent))
+        if (s.dot) c.drawCircle(w - pad * 0.9f, pad * 0.9f, min(3.5f * d, pad * 0.35f), paint(s.accent))
     }
 
     /** Hora: dos filas o una sola, la que permita puntos más grandes; [caption] es la ciudad o un nombre. */
-    fun clock(w: Int, h: Int, s: Style, d: Float, hh: String, mm: String, caption: String?): Bitmap {
+    fun clock(
+        w: Int, h: Int, s: Style, d: Float, hh: String, mm: String, caption: String?, shape: Int = 0,
+    ): Bitmap {
         val bmp = background(w, h, s, d)
         val c = Canvas(bmp)
-        val pad = min(18f * d, 0.14f * min(w, h))
+        val pad = padding(18f, 0.14f, w, h, d, s)
         val size = min(13f * d, h * 0.14f)
-        val captionH = if (!caption.isNullOrBlank() && h >= 56 * d) size * 1.5f else 0f
+        val captionH = if (s.labels && !caption.isNullOrBlank() && h >= 56 * d) size * 1.5f else 0f
         val bw = w - 2 * pad
         val bh = h - 2 * pad - captionH
         val stacked = min(bw / columns(hh), bh / 16f)
         val line = "$hh:$mm"
-        if (stacked > min(bw / columns(line), bh / 7f)) {
+        val useStack = if (shape == 0) stacked > min(bw / columns(line), bh / 7f) else shape == 1
+        if (useStack) {
             val y = pad + (bh - 16 * stacked) / 2f
             dotsIn(c, hh, RectF(pad, y, w - pad, y + 7 * stacked), s)
             dotsIn(c, mm, RectF(pad, y + 9 * stacked, w - pad, y + 16 * stacked), s)
@@ -153,32 +189,44 @@ object Faces {
     )
 
     /** Fecha: tira baja, ancha con el mes en puntos, o cuadrada. */
-    fun date(w: Int, h: Int, s: Style, d: Float, date: Day): Bitmap {
+    fun date(w: Int, h: Int, s: Style, d: Float, date: Day, shape: Int = 0): Bitmap {
         val bmp = background(w, h, s, d)
         val c = Canvas(bmp)
-        val pad = min(16f * d, 0.14f * min(w, h))
+        val pad = padding(16f, 0.14f, w, h, d, s)
         val num = "%02d".format(date.day)
         val month = date.caption?.takeIf { it.isNotBlank() }?.let { "${date.month.take(3)} · ${it.uppercase()}" } ?: date.month
-        if (h < 76 * d || (w >= h * 1.7f && w < 230 * d)) {
+        // 1 tira, 2 calendario, 3 cuadrado; 0 elige según el tamaño
+        val chosen = if (shape != 0) shape else when {
+            h < 76 * d || (w >= h * 1.7f && w < 230 * d) -> 1
+            w >= h * 1.7f -> 2
+            else -> 3
+        }
+        if (chosen == 2 && w < h * 1.4f) {
+            // mes completo bajo el número y el nombre
+            val rows = (date.firstColumn + date.daysInMonth + 6) / 7
+            val size = min(14f * d, h * 0.1f)
+            val head = size * 1.5f
+            val long = "${date.weekday.take(3)} ${date.day}"
+            val first = if (fits(long, size, (w - 2 * pad) * 0.55f, true)) long else "${date.day}"
+            label(c, first, pad, pad + size, size, s.fg, (w - 2 * pad) * 0.55f, bold = true)
+            label(c, date.month.take(3), w - pad, pad + size, size, s.dim, (w - 2 * pad) * 0.4f, Align.END)
+            val pitch = min((w - 2 * pad) / 7f, (h - 2 * pad - head) / rows)
+            val x0 = (w - 7 * pitch) / 2f
+            val y0 = pad + head + (h - 2 * pad - head - rows * pitch) / 2f
+            monthGrid(c, date, s, x0, y0, pitch)
+        } else if (chosen == 1) {
             // tira: número y dos líneas
             val pitch = min((h - 2 * pad) / 7f, w * 0.45f / columns(num))
             dots(c, num, pad, (h - 7 * pitch) / 2f, pitch, s)
             val x = pad + columns(num) * pitch + 10 * d
             val size = min(15f * d, h * 0.22f)
             title(c, date, month, x, h, size, d, s, w - x - pad)
-        } else if (w >= h * 1.7f) {
+        } else if (chosen == 2) {
             val rows = (date.firstColumn + date.daysInMonth + 6) / 7
             val gridPitch = min((h - 2 * pad) / 6f, w * 0.3f / 7f)
             val gridX = w - pad - 7 * gridPitch
             val gridY = (h - rows * gridPitch) / 2f
-            for (n in 1..date.daysInMonth) {
-                val cell = date.firstColumn + n - 1
-                val color = if (n == date.day) s.accent else if (n < date.day) s.dim else s.off
-                c.drawCircle(
-                    gridX + (cell % 7 + 0.5f) * gridPitch, gridY + (cell / 7 + 0.5f) * gridPitch,
-                    gridPitch * 0.3f, paint(color),
-                )
-            }
+            monthGrid(c, date, s, gridX, gridY, gridPitch)
             val pitch = min((h - 2 * pad) / 7f, w * 0.32f / columns(num))
             dots(c, num, pad, (h - 7 * pitch) / 2f, pitch, s)
             val x = pad + columns(num) * pitch + 10 * d
@@ -192,6 +240,14 @@ object Faces {
             accentDot(c, w, pad, d, s)
         }
         return bmp
+    }
+
+    private fun monthGrid(c: Canvas, date: Day, s: Style, x: Float, y: Float, pitch: Float) {
+        for (n in 1..date.daysInMonth) {
+            val cell = date.firstColumn + n - 1
+            val color = if (n == date.day) s.accent else if (n < date.day) s.dim else s.off
+            c.drawCircle(x + (cell % 7 + 0.5f) * pitch, y + (cell / 7 + 0.5f) * pitch, pitch * 0.3f, paint(color))
+        }
     }
 
     /** día de la semana y mes en dos líneas, abreviados si no caben */
@@ -213,50 +269,75 @@ object Faces {
             .joinToString(" ")
     }
 
-    /** placa oscura con el dibujo de los auriculares */
-    fun earbudPlate(c: Canvas, box: RectF, d: Float, style: Int, connected: Boolean, low: Boolean) {
-        val r = min(18f * d, (box.bottom - box.top) * 0.22f)
-        c.drawRoundRect(box, r, r, paint(0xFF1C1C20.toInt()))
+    /** dibujo de los auriculares, con o sin contenedor */
+    fun earbudPlate(c: Canvas, box: RectF, d: Float, s: Style, style: Int, connected: Boolean, low: Boolean) {
+        if (box.right <= box.left || box.bottom <= box.top) return
+        if (s.plate) {
+            val r = min(18f * d, (box.bottom - box.top) * 0.22f)
+            c.drawRoundRect(box, r, r, paint(s.plateColor))
+        }
         EarbudArt.draw(c, box, style, connected, low)
     }
 
-    /** Auriculares: dibujo + porcentaje, acomodado según la forma del widget. */
-    fun buds(w: Int, h: Int, s: Style, d: Float, b: Earbuds, icon: Int): Bitmap {
+    /** Auriculares. [shape]: 0 auto, 1 horizontal, 2 vertical, 3 solo número, 4 solo dibujo. */
+    fun buds(w: Int, h: Int, s: Style, d: Float, b: Earbuds, icon: Int, shape: Int = 0): Bitmap {
         val bmp = background(w, h, s, d)
         val c = Canvas(bmp)
-        val pad = min(14f * d, 0.12f * min(w, h))
+        val pad = padding(14f, 0.12f, w, h, d, s)
         val connected = b.name != null
         val main = b.main
         val low = connected && main != null && main <= 15
         val percent = if (connected && main != null) "$main%" else "--"
         val title = b.name?.uppercase() ?: "AURICULARES"
-        val bottom = when {
-            !connected || main == null -> b.message
-            else -> b.detail
-        }
+        val bottom = if (!connected || main == null) b.message else if (s.labels) b.detail else ""
         val color = if (connected) s.fg else s.dim
         val size = min(13f * d, h * 0.14f)
-        if (w >= h * 1.5f && w >= 150 * d) {
-            val iconW = min(w * 0.4f, (h - 2 * pad) * 1.35f)
-            earbudPlate(c, RectF(pad, pad, pad + iconW, h - pad), d, icon, connected, low)
-            val x = pad * 2 + iconW
-            val room = w - x - pad
-            label(c, title, x, pad + size, size, s.dim, room - 8 * d)
-            val footer = if (bottom.isEmpty()) 0f else size * 1.5f
-            dotsIn(c, percent, RectF(x, pad + size * 1.7f, w - pad, h - pad - footer), s, color, Align.START)
-            val text = if (bottom == b.detail && !fits(bottom, size, room)) b.short else bottom
-            label(c, text, x, h - pad, size, s.fg, room)
-        } else if (h >= 105 * d && w >= 90 * d) {
-            label(c, title, pad, pad + size, size, s.dim, w - 2 * pad - 10 * d)
-            val footer = if (bottom.isEmpty()) 0f else size * 1.5f
-            val numberTop = h - pad - footer - (h * 0.22f)
-            earbudPlate(c, RectF(pad, pad + size * 1.7f, w - pad, numberTop - 6 * d), d, icon, connected, low)
-            dotsIn(c, percent, RectF(pad, numberTop, w - pad, h - pad - footer), s, color)
-            val text = if (bottom == b.detail && !fits(bottom, size, w - 2 * pad)) b.short else bottom
-            label(c, text, w / 2f, h - pad, size, s.fg, w - 2 * pad, Align.CENTER)
-        } else {
-            dotsIn(c, percent, RectF(pad, pad, w - pad, h - pad - size * 1.3f), s, color)
-            label(c, if (connected) title else b.message, w / 2f, h - pad * 0.8f, size, s.dim, w - 2 * pad, Align.CENTER)
+        val heading = if (s.labels) size * 1.7f else 0f
+        val chosen = if (shape != 0) shape else when {
+            w >= h * 1.5f && w >= 150 * d -> 1
+            h >= 105 * d && w >= 90 * d -> 2
+            else -> 3
+        }
+        when (chosen) {
+            1 -> {
+                val iconW = min(w * 0.4f, (h - 2 * pad) * 1.35f)
+                earbudPlate(c, RectF(pad, pad, pad + iconW, h - pad), d, s, icon, connected, low)
+                val x = pad * 2 + iconW
+                val room = w - x - pad
+                if (s.labels) label(c, title, x, pad + size, size, s.dim, room - 8 * d)
+                val footer = if (bottom.isEmpty()) 0f else size * 1.5f
+                dotsIn(c, percent, RectF(x, pad + heading, w - pad, h - pad - footer), s, color, Align.START)
+                val text = if (bottom == b.detail && !fits(bottom, size, room)) b.short else bottom
+                label(c, text, x, h - pad, size, s.fg, room)
+            }
+            2 -> {
+                // si falta altura se quitan primero los textos
+                val top = if (h >= 105 * d) heading else 0f
+                if (top > 0f) label(c, title, pad, pad + size, size, s.dim, w - 2 * pad - 10 * d)
+                val footer = if (bottom.isEmpty() || h < 90 * d) 0f else size * 1.5f
+                val room = h - 2 * pad - top - footer
+                val numberTop = h - pad - footer - min(h * 0.22f, room * 0.4f)
+                val gap = min(6 * d, room * 0.08f)
+                earbudPlate(c, RectF(pad, pad + top, w - pad, numberTop - gap), d, s, icon, connected, low)
+                dotsIn(c, percent, RectF(pad, numberTop, w - pad, h - pad - footer), s, color)
+                val text = if (bottom == b.detail && !fits(bottom, size, w - 2 * pad)) b.short else bottom
+                if (footer > 0f) label(c, text, w / 2f, h - pad, size, s.fg, w - 2 * pad, Align.CENTER)
+            }
+            4 -> {
+                val footer = if (s.labels) size * 1.6f else 0f
+                earbudPlate(c, RectF(pad, pad, w - pad, h - pad - footer), d, s, icon, connected, low)
+                if (s.labels) {
+                    val text = if (connected) "$title · $percent" else b.message
+                    label(c, text, w / 2f, h - pad * 0.8f, size, s.dim, w - 2 * pad, Align.CENTER)
+                }
+            }
+            else -> {
+                val footer = if (s.labels) size * 1.3f else 0f
+                dotsIn(c, percent, RectF(pad, pad, w - pad, h - pad - footer), s, color)
+                if (s.labels) {
+                    label(c, if (connected) title else b.message, w / 2f, h - pad * 0.8f, size, s.dim, w - 2 * pad, Align.CENTER)
+                }
+            }
         }
         if (low) accentDot(c, w, pad, d, s)
         return bmp
@@ -272,7 +353,7 @@ object Faces {
             c.clipPath(Path().apply { addRoundRect(box, r, r, Path.Direction.CW) })
             cropInto(c, art, box, 255)
         } else {
-            c.drawRoundRect(box, r, r, paint(s.off))
+            c.drawRoundRect(box, r, r, paint(if (s.plate) s.plateColor else 0))
             val step = side / 8f
             intArrayOf(2, 4, 3, 5, 2).forEachIndexed { i, n ->
                 for (k in 0 until n) c.drawCircle((i + 2) * step, side - (k + 1.8f) * step, step * 0.3f, paint(s.dim))
@@ -285,10 +366,11 @@ object Faces {
         val bmp = bitmap(w, h)
         val c = Canvas(bmp)
         val size = min(h * 0.42f, w * 0.095f)
+        val second = if (s.labels) artist else ""
         val align = if (center) Align.CENTER else Align.START
         val x = if (center) w / 2f else 0f
         label(c, title, x, h * 0.46f, size, s.fg, w.toFloat(), align, bold = true)
-        label(c, artist, x, h * 0.9f, size * 0.82f, s.dim, w.toFloat(), align)
+        label(c, second, x, h * 0.9f, size * 0.82f, s.dim, w.toFloat(), align)
         return bmp
     }
 
