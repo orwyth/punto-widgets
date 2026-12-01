@@ -115,6 +115,30 @@ def pin(provider, name):
     alive(name)
 
 
+def own_background():
+    """copia el ejemplo Silver Time dentro de la app y comprueba su fondo propio"""
+    folder = f"/data/data/{PKG}/files/plugins"
+    adb("push", "ejemplos/silver-time.js", "/data/local/tmp/silver.js")
+    sh(f"mkdir -p {folder}; cp /data/local/tmp/silver.js {folder}/orwyth.silver-time.js")
+    owner = sh(f"stat -c %u:%g /data/data/{PKG}").strip()
+    sh(f"chown -R {owner} /data/data/{PKG}/files; restorecon -R /data/data/{PKG}/files")
+    editor = "--es kind PLUGIN --es plugin orwyth.silver-time"
+    start("EditorActivity", editor)
+    screenshot("silver-editor")
+    tap(r"^Colores$")
+    check("fondo propio: interruptor", look(r"Fondo del plugin") is not None)
+    screenshot("silver-colores")
+    tap(r"^Borde$")
+    check("fondo propio: borde del plugin", look(r"pone su propio borde") is not None)
+    tap(r"^Colores$")
+    tap(r"Fondo del plugin")
+    check("fondo propio: se puede apagar", look(r"^Color principal", scrolls=2) is not None)
+    screenshot("silver-apagado")
+    start("EditorActivity", editor)
+    pin("PluginWidget", "Silver Time")
+    alive("fondo propio")
+
+
 def main():
     apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
     result = adb("install", "-r", apk)
@@ -164,6 +188,14 @@ def main():
     status = look(r"^[✓✗]")
     message = status.get("text") if status is not None else "sin mensaje"
     if check("motor de JavaScript: plantilla", message.startswith("✓"), message):
+        if check("todos los tamaños: botón", tap(r"^Tamaños$", wait=4)):
+            check("todos los tamaños: panel", look(r"^Todos los tamaños$") is not None)
+            screenshot("tamanos")
+            check("todos los tamaños: sin errores", look(r"^✗") is None)
+            check("todos los tamaños: el último", look(r"^1×1", scrolls=5) is not None)
+            screenshot("tamanos-final")
+            sh("input keyevent KEYCODE_BACK")
+            time.sleep(2)
         check("instalar plugin: botón", tap(r"^Instalar$"))
         screenshot("permisos")
         check("instalar plugin: permisos", tap(r"^Permitir e instalar$", wait=4))
@@ -173,6 +205,9 @@ def main():
     start("MainActivity", "--ei tab 2")
     time.sleep(3)
     screenshot("plugins")
+    check("copiar guía para IA", tap(r"^Copiar guía para IA$"))
+    alive("copiar guía")
+    own_background()
     for kind, provider in [("CLOCK", "ClockWidget"), ("MUSIC", "MusicWidget")]:
         start("EditorActivity", f"--es kind {kind}")
         pin(provider, kind)
@@ -181,7 +216,7 @@ def main():
     screenshot("inicio")
 
     log = adb("logcat", "-d", "-s", "Punto").stdout
-    for plugin in ["punto.orbita", "punto.pulso", "tunombre.mi-widget"]:
+    for plugin in ["punto.orbita", "punto.pulso", "tunombre.mi-widget", "orwyth.silver-time"]:
         check(f"dibuja {plugin}", re.search(rf"plugin {re.escape(plugin)}: \d+ órdenes", log) is not None)
     problems = [line for line in log.splitlines() if re.search(r" [WE] Punto", line)]
     if problems:

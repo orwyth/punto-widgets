@@ -7,94 +7,184 @@ Hay dos formas. Las dos se instalan en **Plugins > Importar archivo** y muestran
 | Para qué | dibujar lo que quieras, con lógica propia | diseños sencillos sin programar |
 | Dónde editar | en la app: **Plugins > Crear con código** | en cualquier editor |
 
+## Pedírselo a una IA
+
+1. En la app: **Plugins > Copiar guía para IA** (es la [ficha completa](app/src/main/assets/guia-ia.md)).
+2. Pégala en el asistente y describe tu widget: qué muestra, en qué tamaños y con qué colores.
+3. Pega la respuesta en **Plugins > Crear con código**, toca **Probar** y luego **Tamaños**.
+4. Si hay un error, toca el mensaje, **Cópialo** y envíaselo a la IA.
+
+Sin la ficha, una IA tiene que adivinar la API y suele equivocarse.
+
 ---
 
-# Plugins con código (JavaScript)
+# Tutorial: plugins con código
+
+## Paso 1. Lo mínimo
 
 ```js
 export default {
-    id: 'tunombre.mi-widget',
-    name: 'Mi widget',
-    author: 'Tu nombre',
-    version: 1,
-    category: 'general',
-    description: 'La batería a mi manera',
-    permissions: ['bateria'],
-    tap: 'bateria',
-    layouts: ['Barras', 'Número'],
+    id: 'tunombre.primero',
+    name: 'Primero',
 
     script: (w, data, theme) => {
-        w.dots(data.bateria + '%', 14, 14, w.width - 28, w.height / 3, { align: 'center' });
-        w.rect(14, w.height - 24, (w.width - 28) * data.bateria / 100, 10, { color: theme.accent, radius: 5 });
+        w.dots(data.hora + ':' + data.minuto, 14, 14, w.width - 28, w.height - 28, { align: 'center' });
     }
 }
 ```
 
-La app llama a `script` cada vez que debe dibujar el widget. `script` no devuelve nada: dibuja con `w`.
+`id` identifica el plugin (reinstalar el mismo `id` lo actualiza) y `script` dibuja. La app llama a `script`
+cada vez que debe redibujar el widget:
 
-## Datos del plugin
-| Campo | Valores |
-|---|---|
-| `id` | obligatorio y único; minúsculas, números, `.`, `-`, `_` (3 a 60). El mismo `id` reemplaza al anterior |
-| `name` | obligatorio (hasta 40) |
-| `author`, `version`, `description`, `category` | opcionales |
-| `permissions` | `'bateria'`, `'musica'`, `'auriculares'` |
-| `tap` | `'nada'`, `'reloj'`, `'calendario'`, `'bluetooth'`, `'bateria'` |
-| `layouts` | hasta 6 nombres. La persona puede forzar uno en **Forma > Distribución** |
-| `script` | obligatorio: `(w, data, theme) => { ... }` |
+- `w`: el lienzo. Se mide en **dp**, desde la esquina superior izquierda.
+- `data`: la hora, la fecha y los datos que permita la persona.
+- `theme`: los colores que la persona eligió para ese widget.
 
-## `w`: el lienzo
-Medidas en **dp**, con el origen arriba a la izquierda. Lo que se salga del widget se recorta.
+## Paso 2. Colores y texto
 
-- `w.width`, `w.height`: tamaño actual. Úsalos para que tu diseño se acomode.
-- `w.layout`: `0` automático; `1`, `2`... el elegido de `layouts`.
+```js
+export default {
+    id: 'tunombre.fecha-clara',
+    name: 'Fecha clara',
 
-| Método | Opciones |
-|---|---|
-| `w.rect(x, y, ancho, alto, op)` | `color`, `radius`, `stroke` (solo contorno), `width` (grosor) |
-| `w.circle(x, y, r, op)` | `color`, `stroke`, `width` |
-| `w.line(x1, y1, x2, y2, op)` | `color`, `width` |
-| `w.arc(x, y, r, inicio, barrido, op)` | grados, 0 = derecha; `color`, `width` |
-| `w.path([[x, y], ...], op)` | `color`, `width`, `fill`, `close` (hasta 500 puntos) |
-| `w.gradient(x, y, ancho, alto, [c1, c2], op)` | `horizontal`, `radius` |
-| `w.text(texto, x, y, op)` | `y` es la línea base; `size`, `color`, `align`, `bold`, `font` (`'mono'`, `'sans'`, `'serif'`), `maxWidth` |
-| `w.dots(texto, x, y, ancho, alto, op)` | texto en matriz de puntos; `color`, `align` |
-| `w.matrix(filas, x, y, ancho, alto, op)` | tu dibujo de puntos: `#` encendido; `color`, `off`, `colors: { r: '#FF0000' }` por letra (máx. 48×48) |
-| `w.ring(x, y, r, porcentaje, op)` | anillo de puntos; `count`, `size`, `color`, `off`, `accent` (último punto) |
-| `w.earbuds(x, y, ancho, alto, op)` | auriculares; `style` (0 tallo, 1 redondos, 2 diadema), `connected` |
+    script: (w, data, theme) => {
+        var pad = Math.min(14, w.height * 0.12);
+        var wide = w.width - 2 * pad;
+        w.text(data.diaSemana, pad, pad + 10, { size: 11, color: theme.dim, maxWidth: wide, fit: true });
+        w.dots(data.dia, pad, pad + 16, wide, w.height - 2 * pad - 34, { color: theme.fg });
+        w.text(data.mesNombre, pad, w.height - pad,
+            { size: 13, color: theme.accent, bold: true, maxWidth: wide, fit: true });
+    }
+}
+```
 
-`align` es `'left'` (por defecto), `'center'` o `'right'`.
-Los colores son `'#RGB'`, `'#RRGGBB'` o `'#AARRGGBB'`.
+En `w.text` la `y` es la **línea base** (la parte de abajo de las letras); en `w.dots` se indica una caja.
+Usa `theme` para que el widget combine con la personalización de cada persona.
+Los colores propios se escriben `'#RGB'`, `'#RRGGBB'` o `'#AARRGGBB'` (la transparencia va primero).
 
-## `theme`: los colores que eligió la persona
-`theme.fg` (texto), `theme.dim` (tenue), `theme.off` (apagado), `theme.accent`, `theme.bg`, `theme.plate`.
-Úsalos para que tu widget combine con su personalización. El fondo y el borde los pinta la app.
+## Paso 3. Datos con permiso
 
-## `data`: la información
-| Permiso | Datos |
-|---|---|
-| ninguno | `hora` `minuto` `ampm` `dia` `diaDelMes` `mes` `año` `diaSemana` `diaSemanaCorto` `mesNombre` `mesCorto` `diasDelMes` `diaDelAño` `diasDelAño` `semana` `porcentajeDia` `porcentajeAño` `ciudad` |
-| `bateria` | `bateria` (número) `cargando` (`'⚡'` o vacío) |
-| `musica` | `cancion` `artista` `progresoMusica` (número) |
-| `auriculares` | `audifonos` `audifonosBateria` (número) |
+```js
+export default {
+    id: 'tunombre.carga',
+    name: 'Carga',
+    permissions: ['bateria'],
+    tap: 'bateria',
 
-Son números: `bateria`, `audifonosBateria`, `progresoMusica`, `porcentajeDia`, `porcentajeAño`, `diaDelMes`,
-`diasDelMes`, `diaDelAño`, `diasDelAño`, `semana`, `año`. El resto es texto.
-Un dato sin permiso o no disponible llega como `undefined`: compruébalo (`data.cancion || 'Sin música'`).
+    script: (w, data, theme) => {
+        var level = data.bateria === undefined ? 0 : data.bateria;
+        var pad = 14;
+        w.dots(level + '%', pad, pad, w.width - 2 * pad, w.height - 2 * pad - 20, { align: 'center' });
+        var full = w.width - 2 * pad;
+        w.rect(pad, w.height - pad - 10, full, 10, { color: theme.off, radius: 5 });
+        w.rect(pad, w.height - pad - 10, full * level / 100, 10, { color: theme.accent, radius: 5 });
+    }
+}
+```
+
+La persona aprueba los permisos al instalar y puede retirarlos cuando quiera. Un dato sin permiso o no
+disponible llega como `undefined`: prevé siempre ese caso.
+
+## Paso 4. Adaptarse a cada tamaño
+
+Un widget puede medir desde 80×80 hasta ocupar media pantalla. No uses posiciones fijas y, cuando falte
+sitio, **quita** elementos en vez de encogerlos.
+
+| Forma | Condición orientativa | Receta |
+|---|---|---|
+| 1×1 | `W < 130 && H < 130` | un solo dato, centrado |
+| tira (2×1, 4×1) | `H < 110` | una fila: lo principal y, si cabe, un detalle a la derecha |
+| apaisado (4×2) | `W >= H * 1.5` | dos columnas |
+| cuadrado o alto | el resto | apilado en columna |
+
+```js
+export default {
+    id: 'tunombre.adaptable',
+    name: 'Adaptable',
+    layouts: ['Columna', 'Fila'],
+
+    script: (w, data, theme) => {
+        var W = w.width, H = w.height;
+        var pad = Math.max(8, Math.min(14, H * 0.12), w.radius * 0.3);
+        var time = data.hora + ':' + data.minuto;
+        var date = data.diaSemanaCorto + ' ' + data.diaDelMes;
+        var row = w.layout === 2 || (w.layout === 0 && W >= H * 1.5);
+
+        if (row) {
+            var side = w.measure(date, { size: 13 });
+            var showDate = W - 2 * pad - side - 12 > 100;
+            var room = showDate ? W - 2 * pad - side - 12 : W - 2 * pad;
+            w.dots(time, pad, pad, room, H - 2 * pad, { align: showDate ? 'left' : 'center' });
+            if (showDate) w.text(date, W - pad, H / 2 + 5, { size: 13, color: theme.dim, align: 'right' });
+        } else {
+            w.dots(time, pad, pad, W - 2 * pad, H - 2 * pad - 24, { align: 'center' });
+            w.text(date, W / 2, H - pad, { size: 13, color: theme.dim, align: 'center', maxWidth: W - 2 * pad, fit: true });
+        }
+    }
+}
+```
+
+Tres herramientas para que nada se monte ni se salga:
+
+- `w.measure(texto, { size, font, bold })` devuelve el ancho que tendrá un texto.
+- `maxWidth` corta con `…`; añadiendo `fit: true` primero encoge el texto (hasta la mitad).
+- `w.radius` es el redondeo de las esquinas: un margen de al menos `w.radius * 0.3` evita que corten el contenido.
+
+`w.layout` vale `0` si la persona deja la forma automática, o `1`, `2`... según lo que elija de `layouts`
+en **Forma > Distribución**.
+
+## Paso 5. Fondo propio
+
+Por defecto la app pinta el fondo y el borde. Si dibujas encima tu propio panel, se verán **dos fondos**.
+Para un diseño con colores propios declara `background: 'plugin'`:
+
+```js
+export default {
+    id: 'tunombre.plata',
+    name: 'Plata',
+    background: 'plugin',
+
+    script: (w, data, theme) => {
+        var own = w.ownBackground;
+        w.fill(['#2C3038', '#101216'], { direction: 'vertical' });
+        w.border(['#C9CED8', '#4A505B'], { width: 1.5 });
+        var pad = Math.max(10, w.radius * 0.3);
+        w.dots(data.hora + ':' + data.minuto, pad, pad, w.width - 2 * pad, w.height - 2 * pad,
+            { color: own ? '#F8FAFC' : theme.fg, align: 'center' });
+    }
+}
+```
+
+- `w.fill` cubre todo el widget y respeta sus esquinas; `w.border` las sigue.
+- Si no llamas a `w.fill`, el widget queda transparente.
+- La persona conserva el control: puede cambiar la opacidad y el redondeo, o apagar **Fondo del plugin** para
+  usar el suyo. En ese caso `w.ownBackground` es `false` y `fill` y `border` no hacen nada.
+
+## Paso 6. Probar y depurar
+
+- **Probar** dibuja el widget y muestra el error con su número de línea.
+- `console.log('ancho', w.width)` escribe mensajes bajo la vista previa; tócalos para verlos todos.
+- **Tamaños** enseña tu widget en 2×1, 2×2, 4×1, 4×2, alto y 1×1 a la vez.
 
 ## Reglas
+
 1. Máximo 64 KB por archivo y 1500 órdenes de dibujo.
-2. El código debe terminar en menos de 0,8 segundos.
+2. El código debe terminar en menos de 0,7 segundos.
 3. Sin Internet, sin archivos y sin acceso a Java ni al teléfono: solo recibe `w`, `data` y `theme`.
-4. Los datos protegidos se declaran en `permissions`; la persona puede retirarlos cuando quiera.
+4. Los datos protegidos se declaran en `permissions`.
 5. Usa solo dibujos y textos propios o con licencia que permita compartirlos.
 
-Si algo falla, el widget muestra el error con su número de línea.
-
 ## Qué JavaScript admite
-El motor es [Rhino](https://github.com/mozilla/rhino). Funcionan `var`, funciones, funciones flecha,
-plantillas con `${...}`, arreglos, objetos y `Math`.
-**No** uses `async`/`await`, `class`, `import`, ni desestructurar parámetros como `({ x, y }) =>`.
+
+El motor es [Rhino](https://github.com/mozilla/rhino), que no tiene todo el JavaScript moderno. Funcionan
+`var`, `let`, funciones, funciones flecha, plantillas con `${...}`, arreglos, objetos, `Math` y `JSON`.
+**No** uses `class`, `async`/`await`, `import`, `...`, valores por defecto en parámetros, `?.`, `??`, ni
+`const` dentro de bucles.
+
+## Referencia completa
+
+Todos los métodos, opciones y datos están en la [ficha de la API](app/src/main/assets/guia-ia.md).
+Hay un ejemplo avanzado en [`ejemplos/silver-time.js`](ejemplos/silver-time.js).
 
 ---
 

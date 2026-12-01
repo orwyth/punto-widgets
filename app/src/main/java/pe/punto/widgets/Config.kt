@@ -36,6 +36,7 @@ class Theme(
         background = background, background2 = background2, background3 = background3, accent = accent,
         textColor = text, borderColor = border, borderColor2 = border2, borderOpacity = borderOpacity,
         borderWidth = c.borderWidth.coerceAtLeast(1), photo = null,
+        pluginBackground = false,   // elegir un tema reemplaza el fondo propio de un plugin
         opacity = if (c.opacity < 40) 100 else c.opacity,
     )
 
@@ -107,6 +108,7 @@ data class Config(
     val layout: Int = 0,            // 0 = se adapta solo
     val background3: Int? = null,
     val borderColor2: Int? = null,
+    val pluginBackground: Boolean = true,   // usar el fondo que trae el plugin, si trae uno
 ) {
     fun toJson(): String = JSONObject()
         .put("background", background).put("opacity", opacity).put("accent", accent)
@@ -118,6 +120,7 @@ data class Config(
         .putOpt("textColor", textColor).put("plate", plate).putOpt("plateColor", plateColor)
         .put("margin", margin).put("dot", dot).put("labels", labels).put("cover", cover)
         .put("layout", layout).putOpt("background3", background3).putOpt("borderColor2", borderColor2)
+        .put("pluginBackground", pluginBackground)
         .toString()
 
     fun style(ctx: Context) = Style(
@@ -148,7 +151,7 @@ data class Config(
                     o.optInt("radius", -1), color("textColor"), o.optBoolean("plate", true),
                     color("plateColor"), o.optInt("margin", 100), o.optBoolean("dot", true),
                     o.optBoolean("labels", true), o.optBoolean("cover", true), o.optInt("layout", 0),
-                    color("background3"), color("borderColor2"),
+                    color("background3"), color("borderColor2"), o.optBoolean("pluginBackground", true),
                 )
             } catch (e: Exception) {
                 base

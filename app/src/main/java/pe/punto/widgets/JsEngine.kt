@@ -1,5 +1,6 @@
 package pe.punto.widgets
 
+import org.mozilla.javascript.BaseFunction
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.ContextFactory
 import org.mozilla.javascript.Function
@@ -14,6 +15,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+
+/** resultado de una ejecución: órdenes de dibujo y mensajes de console.log */
+class Drawing(val commands: List<Any?>, val logs: List<String>)
+
+/** ancho en dp de un texto: (texto, tamaño en dp, fuente, negrita) */
+typealias Measure = (String, Float, String, Boolean) -> Float
 
 /**
  * Ejecuta plugins de JavaScript aislados: sin acceso a Java, archivos ni red, con límite de tiempo.
@@ -53,7 +60,34 @@ object JsEngine {
 
     /** API que ven los plugins. Cada método anota una orden de dibujo. */
     private val PRELUDE = """
-        var __c = [];
+        var __c = [], __logs = [], __warned = false;
+        function __say(prefix, args) {
+            if (__logs.length >= 30) return;
+            var parts = [], i, a;
+            for (i = 0; i < args.length; i++) {
+                a = args[i];
+                if (a !== null && typeof a === 'object') {
+                    try { a = JSON.stringify(a); } catch (e) { a = '[objeto]'; }
+                }
+                parts.push(String(a));
+            }
+            __logs.push((prefix + parts.join(' ')).slice(0, 200));
+        }
+        var console = {
+            log: function () { __say('', arguments); },
+            info: function () { __say('', arguments); },
+            debug: function () { __say('', arguments); },
+            warn: function () { __say('aviso: ', arguments); },
+            error: function () { __say('error: ', arguments); }
+        };
+        function __own(name) {
+            if (__plugin.background === 'plugin') return true;
+            if (!__warned) {
+                __warned = true;
+                console.warn(name + " no hace nada: añade background: 'plugin' a tu plugin");
+            }
+            return false;
+        }
         function __add(op, base, extra) {
             if (__c.length >= 1500) throw new Error('demasiadas órdenes de dibujo (máximo 1500)');
             var o = { op: op }, k;
@@ -62,7 +96,9 @@ object JsEngine {
             __c.push(o);
         }
         var __widget = {
-            width: 0, height: 0,
+            width: 0, height: 0, layout: 0, radius: 0, ownBackground: false,
+            fill: function (colors, s) { if (__own('w.fill')) __add('fill', { colors: [].concat(colors) }, s); },
+            border: function (colors, s) { if (__own('w.border')) __add('border', { colors: [].concat(colors) }, s); },
             rect: function (x, y, w, h, s) { __add('rect', { x: x, y: y, w: w, h: h }, s); },
             circle: function (x, y, r, s) { __add('circle', { x: x, y: y, r: r }, s); },
             line: function (x1, y1, x2, y2, s) { __add('line', { x: x1, y: y1, x2: x2, y2: y2 }, s); },
@@ -99,7 +135,8 @@ object JsEngine {
             worker = newWorker()
             throw PluginError("El código tarda demasiado")
         } catch (e: ExecutionException) {
-            throw PluginError(describe(e.cause ?: e))
+            val cause = e.cause ?: e
+            throw cause as? PluginError ?: PluginError(describe(cause))
         }
     }
 
@@ -124,7 +161,7 @@ object JsEngine {
         return plugin
     }
 
-    private val META = listOf("id", "name", "author", "version", "description", "permissions", "tap", "layouts", "category")
+    private val META = listOf("id", "name", "author", "version", "description", "permissions", "tap", "layouts", "category", "background")
 
     /** los datos declarados por el plugin (todo menos la función) */
     fun meta(source: String): Map<String, Any?> = run { cx, scope ->
@@ -133,24 +170,56 @@ object JsEngine {
             .associateWith { plain(ScriptableObject.getProperty(plugin, it), 0) }
     }
 
-    /** llama a script(widget, data, theme) y devuelve las órdenes de dibujo */
+    /**
+     * llama a script(widget, data, theme) y devuelve lo que dibujó.
+     * [radius] es el redondeo de las esquinas en dp y [own] indica que el fondo lo pinta el plugin.
+     */
     fun draw(
         source: String, width: Int, height: Int, layout: Int,
         data: Map<String, Any>, theme: Map<String, String>,
-    ): List<Any?> = run { cx, scope ->
+        radius: Float, own: Boolean, measure: Measure,
+    ): Drawing = run { cx, scope ->
         val plugin = load(cx, scope, source)
         val widget = ScriptableObject.getProperty(scope, "__widget") as Scriptable
         ScriptableObject.putProperty(widget, "width", width)
         ScriptableObject.putProperty(widget, "height", height)
         ScriptableObject.putProperty(widget, "layout", layout)
+        ScriptableObject.putProperty(widget, "radius", radius.toDouble())
+        ScriptableObject.putProperty(widget, "ownBackground", own)
+        ScriptableObject.putProperty(widget, "measure", measurer(scope, measure))
         fun js(map: Map<String, Any>): Scriptable {
             val o = cx.newObject(scope)
             for ((key, value) in map) ScriptableObject.putProperty(o, key, value)
             return o
         }
         val script = ScriptableObject.getProperty(plugin, "script") as Function
-        script.call(cx, scope, plugin, arrayOf<Any>(widget, js(data), js(theme)))
-        plain(ScriptableObject.getProperty(scope, "__c"), 0) as? List<Any?> ?: emptyList()
+        try {
+            script.call(cx, scope, plugin, arrayOf<Any>(widget, js(data), js(theme)))
+            Drawing(list(scope, "__c"), list(scope, "__logs").map { it.toString() })
+        } catch (e: Throwable) {
+            // si falla, los mensajes escritos antes ayudan a encontrar el motivo
+            val logs = runCatching { list(scope, "__logs").map { it.toString() } }.getOrDefault(emptyList())
+            throw PluginError(describe(e), logs)
+        }
+    }
+
+    private fun list(scope: Scriptable, name: String): List<Any?> =
+        plain(ScriptableObject.getProperty(scope, name), 0) as? List<Any?> ?: emptyList()
+
+    /** w.measure(texto, { size, font, bold }) */
+    private fun measurer(scope: Scriptable, measure: Measure): BaseFunction {
+        val function = object : BaseFunction() {
+            override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>): Any {
+                val text = args.getOrNull(0)?.let { Context.toString(it) }.orEmpty().take(200)
+                val options = args.getOrNull(1) as? Scriptable
+                fun option(name: String): Any? = options?.let { ScriptableObject.getProperty(it, name) }
+                val size = (option("size") as? Number)?.toFloat()?.takeIf { it.isFinite() }?.coerceIn(1f, 400f) ?: 14f
+                return measure(text, size, option("font")?.toString().orEmpty(), option("bold") == true).toDouble()
+            }
+        }
+        function.setParentScope(scope)
+        function.setPrototype(ScriptableObject.getFunctionPrototype(scope))
+        return function
     }
 
     /** convierte valores de JavaScript a tipos simples, con límites */

@@ -7,11 +7,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -23,8 +25,12 @@ class CodeActivity : Activity() {
     private lateinit var sizes: LinearLayout
     private var shape = 0
     private var draft = "borrador"
+    private var details = ""
 
     private val shapes = listOf("2×2" to (170 to 170), "4×2" to (340 to 170), "4×1" to (340 to 80), "2×1" to (170 to 80))
+
+    /** en «Tamaños» se prueban además las formas extremas */
+    private val everyShape = shapes + listOf("Alto" to (110 to 220), "1×1" to (80 to 80))
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -46,6 +52,8 @@ class CodeActivity : Activity() {
         status = Ui.text(this, "", 12f, Ui.DIM).apply {
             setPadding(dp(20), dp(8), dp(20), dp(8))
             maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { messages() }
         }
         root.addView(status)
 
@@ -66,7 +74,8 @@ class CodeActivity : Activity() {
         root.addView(code, Ui.params(this, height = 0, weight = 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
 
         val actions = Ui.row(this)
-        actions.addView(Ui.button(this, "▶  Probar") { run() }, Ui.params(this, 0, end = 10, weight = 1f))
+        actions.addView(Ui.button(this, "▶  Probar") { run() }, Ui.params(this, 0, end = 8, weight = 1f))
+        actions.addView(Ui.button(this, "Tamaños") { allSizes() }, Ui.params(this, 0, end = 8, weight = 1f))
         actions.addView(Ui.button(this, "Instalar", Ui.Look.PRIMARY) { install() }, Ui.params(this, 0, weight = 1f))
         root.addView(actions, Ui.params(this).apply { setMargins(dp(16), dp(10), dp(16), dp(10)) })
 
@@ -100,29 +109,93 @@ class CodeActivity : Activity() {
         })
     }
 
-    private fun report(message: String, error: Boolean) {
-        status.text = message
-        status.setTextColor(if (error) 0xFFFF6B70.toInt() else Ui.DIM)
+    /** [logs] son los mensajes de console.log del plugin */
+    private fun report(message: String, error: Boolean, logs: List<String> = emptyList()) {
+        details = (listOf(message) + logs.map { "› $it" }).joinToString("\n")
+        status.text = details
+        status.setTextColor(if (error) RED else Ui.DIM)
+    }
+
+    /** el resultado completo, para leerlo con calma o copiarlo */
+    private fun messages() {
+        val text = details
+        if (text.isEmpty()) return
+        Ui.sheet(this, "Mensajes") { body, close ->
+            val scroll = ScrollView(this)
+            scroll.addView(Ui.text(this, text, 13f, Ui.TEXT).apply {
+                typeface = Typeface.MONOSPACE
+                setTextIsSelectable(true)
+            })
+            body.addView(scroll, Ui.params(this, top = 12, weight = 1f))
+            val actions = Ui.row(this)
+            actions.addView(Ui.button(this, "Cerrar") { close() }, Ui.params(this, 0, end = 10, weight = 1f))
+            actions.addView(Ui.button(this, "Copiar", Ui.Look.PRIMARY) {
+                close()
+                PluginSheets.copy(this, "Mensajes del plugin", text, "Mensajes copiados")
+            }, Ui.params(this, 0, weight = 1f))
+            body.addView(actions, Ui.params(this, top = 16))
+        }
+    }
+
+    /** lee el código del editor y comprueba que sea un plugin válido */
+    private fun parse(): Plugin {
+        val source = code.text.toString()
+        if (source.toByteArray().size > PluginRules.MAX_BYTES) throw PluginError("El código supera los 64 KB")
+        return PluginStore.parse(source)
     }
 
     /** valida, dibuja y explica el resultado; devuelve el plugin si es correcto */
     private fun run(): Plugin? {
         chips()
         stage.removeAllViews()
-        val source = code.text.toString()
         return try {
-            if (source.toByteArray().size > PluginRules.MAX_BYTES) throw PluginError("El código supera los 64 KB")
-            val plugin = PluginStore.parse(source)
+            val plugin = parse()
             val (w, h) = shapes[shape].second
-            val scale = minOf(1f, (Ui.screenWidth(this) - 56) / w.toFloat(), 148f / h)
-            val orders = Widgets.test(this, plugin, Config(), Size.of(this, (w * scale).toInt(), (h * scale).toInt()))
+            val drawing = Widgets.test(this, plugin, Config(), Size.of(this, w, h))
             val view = Ui.preview(this, w, h, Ui.screenWidth(this) - 56, 148) { Widgets.preview(this, plugin, Config(), it) }
             stage.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
-            report("✓ ${plugin.name} funciona" + if (plugin.code != null) " · $orders órdenes de dibujo" else "", false)
+            val orders = drawing?.let { " · ${it.commands.size} órdenes de dibujo" }.orEmpty()
+            report("✓ ${plugin.name} funciona$orders", false, drawing?.logs.orEmpty())
             plugin
         } catch (e: Exception) {
-            report("✗ ${e.message ?: "No se pudo ejecutar"}", true)
+            report("✗ ${e.message ?: "No se pudo ejecutar"}", true, (e as? PluginError)?.logs.orEmpty())
             null
+        }
+    }
+
+    /** el mismo plugin en todas las formas que puede tomar un widget */
+    private fun allSizes() {
+        val plugin = try {
+            parse()
+        } catch (e: Exception) {
+            run()      // muestra el motivo
+            messages()
+            return
+        }
+        Ui.sheet(this, "Todos los tamaños") { body, close ->
+            val list = Ui.column(this)
+            val room = Ui.screenWidth(this) - 72
+            for ((label, size) in everyShape) {
+                val (w, h) = size
+                list.addView(Ui.text(this, "$label  ·  $w × $h dp", 12f, Ui.DIM), Ui.params(this, top = 14))
+                try {
+                    Widgets.test(this, plugin, Config(), Size.of(this, w, h))
+                    val frame = Stage(this).apply { look = stage.look }
+                    val view = Ui.preview(this, w, h, room, 190) { Widgets.preview(this, plugin, Config(), it) }
+                    frame.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
+                    val height = (h * minOf(1f, room / w.toFloat(), 190f / h)).toInt() + 28
+                    list.addView(frame, Ui.params(this, height = dp(height), top = 6))
+                } catch (e: Exception) {
+                    val message = e.message ?: "No se pudo ejecutar"
+                    list.addView(Ui.text(this, "✗ $message", 13f, RED), Ui.params(this, top = 6))
+                    // si el código se cuelga, repetirlo en cada tamaño bloquearía la app
+                    if ("tarda" in message) break
+                }
+            }
+            val scroll = ScrollView(this)
+            scroll.addView(list)
+            body.addView(scroll, Ui.params(this, top = 4, weight = 1f))
+            body.addView(Ui.button(this, "Cerrar") { close() }, Ui.params(this, top = 16))
         }
     }
 
@@ -159,6 +232,7 @@ class CodeActivity : Activity() {
                     .setType("application/javascript").putExtra(Intent.EXTRA_TITLE, "mi-plugin.js")
                 startActivityForResult(create, SAVE)
             }
+            option("Copiar guía para IA") { PluginSheets.copyGuide(this) }
             option("Empezar desde la plantilla") {
                 Ui.ask(this, "¿Reemplazar el código?", "Se perderá lo que hay en el editor.", "Reemplazar", Ui.Look.DANGER) {
                     code.setText(template())
@@ -192,6 +266,7 @@ class CodeActivity : Activity() {
     companion object {
         const val PLUGIN = "plugin"
         private const val SHAPE = "shape"
+        private const val RED = 0xFFFF6B70.toInt()
         private const val OPEN = 30
         private const val SAVE = 31
     }

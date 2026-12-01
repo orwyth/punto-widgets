@@ -7,7 +7,8 @@ Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGI
 - Cada widget tiene su propio fondo (color, degradado, foto, opacidad), borde, esquinas, colores de texto
   y acento, contenedor interior y zona horaria. Hay temas, combinación al azar y selector de cualquier color.
 - Los diseños se acomodan al tamaño o se puede forzar una distribución; la app muestra cómo quedarán.
-- Plugins en JavaScript (editor incluido) o en JSON, con permisos.
+- Plugins en JavaScript (editor incluido, prueba en todos los tamaños y fondo propio) o en JSON, con permisos.
+- Ficha de la API para pedir plugins a una IA: botón **Copiar guía para IA**.
 
 ## Compilar con GitHub Actions
 1. Crea un repositorio vacío en GitHub.
@@ -17,7 +18,8 @@ Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGI
 5. Instala el APK en el teléfono y permite "instalar apps desconocidas".
 
 Tras compilar, la tarea **Prueba en teléfono virtual** abre las pantallas, instala un plugin y añade widgets
-en un emulador; deja capturas en el artefacto `capturas`.
+en un emulador; deja capturas en el artefacto `capturas`. **Pruebas del motor** ejecuta con Rhino todos los
+ejemplos de las guías (`gradle testReleaseUnitTest`).
 
 ## Firma (recomendado para poder actualizar)
 Sin firma propia, cada compilación usa una clave temporal distinta: hay que **desinstalar la versión

@@ -179,6 +179,9 @@ class MainActivity : Activity() {
         }, Ui.params(this, 0, end = 10, weight = 1f))
         actions.addView(Ui.button(this, "Plantillas") { templates() }, Ui.params(this, 0, weight = 1f))
         add(actions)
+        content.addView(
+            Ui.button(this, "Copiar guía para IA") { PluginSheets.copyGuide(this) }, Ui.params(this, top = 10),
+        )
 
         val installed = PluginStore.all(this)
         if (installed.isNotEmpty()) content.addView(Ui.section(this, "Instalados"))

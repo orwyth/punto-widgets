@@ -155,6 +155,9 @@ class EditorActivity : Activity() {
 
     private fun plugin(): Plugin? = config.plugin?.let { PluginStore.get(this, it) }
 
+    /** el widget usa un plugin que trae su propio fondo */
+    private fun hasOwnBackground() = kind == Kind.PLUGIN && plugin()?.ownBackground == true
+
     private fun available(): List<Tab> = Tab.values().filter {
         it != Tab.CONTENT || kind == Kind.CLOCK || kind == Kind.DATE || kind == Kind.PLUGIN
     }
@@ -261,6 +264,9 @@ class EditorActivity : Activity() {
     private fun themes() {
         add(Ui.button(this, "🌈  Combinar al azar") { change(Theme.random(Random.Default).apply(config)) }, 14)
         note("Cada toque crea una combinación nueva. Luego puedes ajustar cada color.")
+        if (hasOwnBackground() && config.pluginBackground) {
+            note("Este plugin trae su propio fondo: al aplicar un tema se cambia por el del tema.")
+        }
         val width = (Ui.screenWidth(this) - 32 - 12) / 2
         Theme.ALL.chunked(2).forEach { pair ->
             val line = Ui.row(this)
@@ -290,6 +296,17 @@ class EditorActivity : Activity() {
     // ---------- Colores
     private fun colors() {
         section("Fondo")
+        if (hasOwnBackground()) {
+            toggle("Fondo del plugin", "El fondo y el borde que diseñó su autor", config.pluginBackground) {
+                config.copy(pluginBackground = it)
+            }
+            if (config.pluginBackground) {
+                slider("Opacidad del fondo", 0, 100, config.opacity, "%") { config.copy(opacity = it) }
+                note("Apágalo para usar tus propios colores, foto y borde.")
+                textColors()
+                return
+            }
+        }
         if (config.photo != null) note("Hay una foto puesta: elegir un color la quita.")
         colorRow("fondo", "Color principal", if (config.photo == null) config.background else null, Palette.BACKGROUNDS.values) { c, v ->
             if (v == null) c else c.copy(background = v, photo = null)
@@ -312,7 +329,10 @@ class EditorActivity : Activity() {
             photo.addView(Ui.button(this, "Quitar foto") { change(config.copy(photo = null)) }, Ui.params(this, 0, weight = 1f))
         }
         add(photo, 12)
+        textColors()
+    }
 
+    private fun textColors() {
         section("Texto y detalles")
         colorRow("texto", "Texto y puntos", config.textColor, Palette.TEXTS.values, "Auto") { c, v -> c.copy(textColor = v) }
         colorRow("acento", "Acento", config.accent, Palette.ACCENTS.values) { c, v -> if (v == null) c else c.copy(accent = v) }
@@ -321,6 +341,13 @@ class EditorActivity : Activity() {
     // ---------- Borde
     private fun border() {
         section("Borde del widget")
+        if (hasOwnBackground() && config.pluginBackground) {
+            note("Este plugin pone su propio borde. Para usar el tuyo, apaga «Fondo del plugin» en Colores.")
+        } else frame()
+        corners()
+    }
+
+    private fun frame() {
         slider("Grosor", 0, 10, config.borderWidth, " dp") { config.copy(borderWidth = it) }
         slider("Opacidad del borde", 0, 100, config.borderOpacity, "%") { config.copy(borderOpacity = it) }
         colorRow("borde", "Color", config.borderColor, Palette.ACCENTS.values, "Auto") { c, v ->
@@ -332,7 +359,9 @@ class EditorActivity : Activity() {
             c.copy(borderColor2 = v, borderOpacity = if (v != null && c.borderOpacity < 40) 100 else c.borderOpacity,
                 borderWidth = c.borderWidth.coerceAtLeast(1))
         }
+    }
 
+    private fun corners() {
         section("Esquinas")
         toggle("Redondeo automático", "Se ajusta al tamaño del widget", config.radius < 0) {
             config.copy(radius = if (it) -1 else 24)
@@ -404,7 +433,7 @@ class EditorActivity : Activity() {
             val all = PluginStore.all(this)
             if (all.isEmpty()) note("Todavía no hay plugins instalados.")
             else chips("plugins", all.map { it.name }, all.indexOfFirst { it.id == config.plugin }) {
-                change(config.copy(plugin = all[it].id, layout = 0))
+                change(config.copy(plugin = all[it].id, layout = 0, pluginBackground = true))
             }
             plugin()?.let { if (it.description.isNotEmpty()) note(it.description) }
             add(Ui.button(this, "Instalar o crear plugins") {

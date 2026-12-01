@@ -20,6 +20,7 @@ class Plugin(
     val permissions: Set<Permission>, val tap: String, val designs: List<Design>,
     val code: String? = null,                 // plugin de JavaScript
     val layouts: List<String> = emptyList(),  // formas que se pueden forzar
+    val ownBackground: Boolean = false,       // pinta su propio fondo y borde
 ) {
     /**
      * [forced] 1..n elige un diseño; 0 usa el pensado para la proporción ancho/alto más cercana por debajo
@@ -29,7 +30,8 @@ class Plugin(
         ?: designs.minByOrNull { it.minRatio }!!
 }
 
-class PluginError(message: String) : Exception(message)
+/** [logs] son los mensajes que el plugin escribió antes de fallar */
+class PluginError(message: String, val logs: List<String> = emptyList()) : Exception(message)
 
 object PluginRules {
     const val MAX_BYTES = 64 * 1024
@@ -99,10 +101,12 @@ object PluginRules {
         val declared = meta["permissions"]?.let { permissions(meta.list("permissions")) } ?: emptySet()
         val layouts = meta["layouts"]?.let { meta.list("layouts") }.orEmpty().map { it.toString().take(18) }
         if (layouts.size > MAX_DESIGNS) fail("máximo $MAX_DESIGNS layouts")
+        val background = meta.text("background", "app", 10)
+        if (background != "app" && background != "plugin") fail("\"background\" debe ser 'app' o 'plugin'")
         return Plugin(
             id, name, meta.text("author", "Anónimo", 40), meta.number("version", 1f).toInt(),
             meta.text("description", "", 160), declared, tapOf(meta.text("tap", "nada")), emptyList(),
-            source, layouts,
+            source, layouts, background == "plugin",
         )
     }
 

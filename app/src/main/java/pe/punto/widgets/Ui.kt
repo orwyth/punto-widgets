@@ -168,14 +168,15 @@ object Ui {
             }
         })
 
-    /** muestra un widget tal como se verá, dentro de [maxW] x [maxH] dp, sin que responda a toques */
+    /**
+     * Muestra un widget tal como se verá, sin que responda a toques. Se dibuja a su tamaño real
+     * y, si no cabe en [maxW] x [maxH] dp, se reduce entero, como una foto.
+     */
     fun preview(ctx: Context, wDp: Int, hDp: Int, maxW: Int, maxH: Int, make: (Size) -> RemoteViews): FrameLayout {
         val scale = min(1f, min(maxW / wDp.toFloat(), maxH / hDp.toFloat()))
-        val size = Size.of(ctx, (wDp * scale).toInt(), (hDp * scale).toInt())
-        val holder = object : FrameLayout(ctx) {
-            override fun onInterceptTouchEvent(event: MotionEvent) = true
-            override fun onTouchEvent(event: MotionEvent) = false
-        }
+        val size = Size.of(ctx, wDp, hDp)
+        val fullW = dp(ctx, wDp)
+        val fullH = dp(ctx, hDp)
         val box = FrameLayout(ctx)
         try {
             box.addView(make(size).apply(ctx, box), FrameLayout.LayoutParams(MATCH, MATCH))
@@ -183,7 +184,31 @@ object Ui {
             android.util.Log.w("Punto", "vista previa", e)
             box.addView(text(ctx, "Sin vista previa", 12f, DIM))
         }
-        holder.addView(box, FrameLayout.LayoutParams(dp(ctx, size.wDp), dp(ctx, size.hDp), Gravity.CENTER))
+        box.scaleX = scale
+        box.scaleY = scale
+        val holder = object : FrameLayout(ctx) {
+            override fun onInterceptTouchEvent(event: MotionEvent) = true
+            override fun onTouchEvent(event: MotionEvent) = false
+
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                box.measure(
+                    View.MeasureSpec.makeMeasureSpec(fullW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(fullH, View.MeasureSpec.EXACTLY),
+                )
+                setMeasuredDimension(
+                    View.resolveSize((fullW * scale).toInt(), widthSpec),
+                    View.resolveSize((fullH * scale).toInt(), heightSpec),
+                )
+            }
+
+            // el hijo queda centrado; la escala se aplica alrededor de su centro
+            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+                val x = (right - left - fullW) / 2
+                val y = (bottom - top - fullH) / 2
+                box.layout(x, y, x + fullW, y + fullH)
+            }
+        }
+        holder.addView(box)
         return holder
     }
 

@@ -15,7 +15,7 @@ android {
         minSdk = 31
         targetSdk = 35
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.3.$versionCode"
+        versionName = "0.4.$versionCode"
     }
 
     signingConfigs {
@@ -46,4 +46,5 @@ android {
 dependencies {
     // motor de JavaScript para los plugins con código (única librería externa)
     implementation("org.mozilla:rhino:1.7.15.1")
+    testImplementation("junit:junit:4.13.2")
 }

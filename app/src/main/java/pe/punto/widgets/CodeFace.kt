@@ -37,18 +37,83 @@ object CodeFace {
         return full.toLongOrNull(16)?.toInt() ?: fallback
     }
 
-    fun draw(w: Int, h: Int, s: Style, d: Float, commands: List<Any?>, icon: Int): Bitmap {
-        val bmp = Faces.background(w, h, s, d)
+    /**
+     * Con [own] el plugin pinta su fondo (w.fill) y su borde (w.border); sin él los pinta la app
+     * y esas dos órdenes se ignoran.
+     */
+    fun draw(
+        w: Int, h: Int, s: Style, d: Float, commands: List<Any?>, icon: Int, own: Boolean = false,
+    ): Bitmap {
+        val bmp = if (own) Faces.bitmap(w, h) else Faces.background(w, h, s, d)
         val c = Canvas(bmp)
         val r = Faces.radius(w, h, d, s)
+        val orders = commands.filterIsInstance<Map<*, *>>()
+        // el fondo va debajo de todo, sin importar cuándo se pidió
+        if (own) orders.filter { it["op"] == "fill" }.forEach { fill(c, it, w, h, r, s) }
         c.save()   // nada se sale de la forma del widget
         c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
-        for (command in commands) {
-            val m = command as? Map<*, *> ?: continue
-            order(c, m, s, d, icon)
-        }
+        for (m in orders) order(c, m, s, d, icon)
         c.restore()
+        // y el borde encima de todo
+        if (own) orders.filter { it["op"] == "border" }.forEach { border(c, it, w, h, r, d, s) }
         return bmp
+    }
+
+    private fun colors(m: Map<*, *>, fallback: Int): List<Int> =
+        (m["colors"] as? List<*>).orEmpty().take(8).map { color(it, fallback) }
+
+    /** degradado dentro de [area]: 'vertical', 'horizontal' o 'diagonal' */
+    private fun shade(paint: Paint, area: RectF, direction: String, colors: List<Int>) {
+        paint.color = 0xFF000000.toInt()
+        paint.shader = LinearGradient(
+            area.left, area.top, if (direction == "vertical") area.left else area.right,
+            if (direction == "horizontal") area.top else area.bottom, colors.toIntArray(), null, Shader.TileMode.CLAMP,
+        )
+    }
+
+    private fun direction(m: Map<*, *>, default: String): String =
+        m["direction"] as? String ?: if (m["horizontal"] == true) "horizontal" else default
+
+    /** fondo propio del plugin; la opacidad elegida por la persona se respeta */
+    private fun fill(c: Canvas, m: Map<*, *>, w: Int, h: Int, r: Float, s: Style) {
+        val opacity = s.opacity.coerceIn(0, 100)
+        val colors = colors(m, s.background).map {
+            (it and 0x00FFFFFF) or (((it ushr 24) * opacity / 100) shl 24)
+        }
+        if (colors.isEmpty()) return
+        val area = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val paint = Faces.paint(colors[0])
+        if (colors.size > 1) shade(paint, area, direction(m, "vertical"), colors)
+        c.drawRoundRect(area, r, r, paint)
+    }
+
+    private fun border(c: Canvas, m: Map<*, *>, w: Int, h: Int, r: Float, d: Float, s: Style) {
+        val colors = colors(m, s.fg)
+        if (colors.isEmpty()) return
+        val wanted = (m["width"] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 1f
+        val width = (wanted * d).coerceIn(0f, min(w, h) / 6f)
+        if (width <= 0f) return
+        val paint = Faces.paint(colors[0]).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = width
+        }
+        if (colors.size > 1) {
+            shade(paint, RectF(0f, 0f, w.toFloat(), h.toFloat()), direction(m, "diagonal"), colors)
+        }
+        val i = width / 2f
+        val inner = (r - i).coerceAtLeast(0f)
+        c.drawRoundRect(RectF(i, i, w - i, h - i), inner, inner, paint)
+    }
+
+    private fun textPaint(color: Int, size: Float, font: Any?, bold: Boolean) = Faces.paint(color).apply {
+        textSize = size
+        val family = when (font) { "sans" -> Typeface.SANS_SERIF; "serif" -> Typeface.SERIF; else -> Typeface.MONOSPACE }
+        typeface = Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    /** lo que usa w.measure: el mismo pincel con el que luego se dibuja */
+    fun measurer(d: Float): Measure = { text, size, font, bold ->
+        textPaint(0, size * d, font, bold).measureText(text) / d
     }
 
     /** mensaje en el propio widget cuando el código falla */
@@ -125,32 +190,32 @@ object CodeFace {
                 c.drawPath(path, if (m["fill"] == true) paint else stroked())
             }
             "gradient" -> {
-                val colors = (m["colors"] as? List<*>).orEmpty()
-                val first = color(colors.getOrNull(0), s.accent)
-                val second = color(colors.getOrNull(1), s.background)
+                val given = (m["colors"] as? List<*>).orEmpty().take(8)
+                val list = if (given.size < 2) {
+                    listOf(color(given.getOrNull(0), s.accent), s.background)
+                } else given.map { color(it, s.background) }
                 val area = box()
-                val horizontal = m["horizontal"] == true
-                paint.color = 0xFF000000.toInt()
-                paint.shader = LinearGradient(
-                    area.left, area.top, if (horizontal) area.right else area.left,
-                    if (horizontal) area.top else area.bottom, first, second, Shader.TileMode.CLAMP,
-                )
+                shade(paint, area, direction(m, "vertical"), list)
                 val radius = px("radius").coerceAtLeast(0f)
                 c.drawRoundRect(area, radius, radius, paint)
             }
             "text" -> {
-                paint.textSize = px("size", 14f).coerceIn(1f, 400f * d)
-                val family = when (m["font"]) { "sans" -> Typeface.SANS_SERIF; "serif" -> Typeface.SERIF; else -> Typeface.MONOSPACE }
-                paint.typeface = Typeface.create(family, if (m["bold"] == true) Typeface.BOLD else Typeface.NORMAL)
-                var text = m["text"]?.toString()?.take(200) ?: return
-                val max = px("maxWidth", FAR)
-                if (paint.measureText(text) > max) {
-                    while (text.length > 1 && paint.measureText("$text…") > max) text = text.dropLast(1)
+                val text0 = m["text"]?.toString()?.take(200) ?: return
+                val ink = textPaint(color, px("size", 14f).coerceIn(1f, 400f * d), m["font"], m["bold"] == true)
+                val max = px("maxWidth", FAR).coerceAtLeast(0f)
+                // fit: primero se encoge (hasta la mitad); si aun así no cabe, se recorta
+                if (m["fit"] == true) {
+                    val wide = ink.measureText(text0)
+                    if (wide > max) ink.textSize *= (0.98f * max / wide).coerceAtLeast(0.5f)
+                }
+                var text = text0
+                if (ink.measureText(text) > max) {
+                    while (text.length > 1 && ink.measureText("$text…") > max) text = text.dropLast(1)
                     text = "$text…"
                 }
-                val size = paint.measureText(text)
+                val size = ink.measureText(text)
                 val x = px("x") - when (align) { Align.START -> 0f; Align.CENTER -> size / 2f; Align.END -> size }
-                c.drawText(text, x, px("y"), paint)
+                c.drawText(text, x, px("y"), ink)
             }
             "dots" -> {
                 val style = Style(textColor = color, background = s.background)

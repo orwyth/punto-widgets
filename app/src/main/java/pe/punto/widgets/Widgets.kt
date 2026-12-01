@@ -109,40 +109,49 @@ object Widgets {
         "progresoMusica" to "40", "audifonos" to "MIS AUDÍFONOS", "audifonosBateria" to "80",
     )
 
-    /** vista previa de un plugin, esté o no instalado */
-    fun preview(ctx: Context, plugin: Plugin, config: Config, size: Size): RemoteViews {
+    /** datos para vistas previas: los reales si hay permiso y, si no, de ejemplo */
+    private fun sampled(ctx: Context, plugin: Plugin, config: Config): Map<String, String> {
         val values = HashMap(Time.variables(ctx, config))
         values.putAll(SAMPLE.filterKeys { PluginRules.VARIABLES[it] in plugin.permissions })
         values.putAll(data(ctx, plugin, config))
-        val bmp = paint(ctx, plugin, config, config.style(ctx), size, values)
+        return values
+    }
+
+    /** vista previa de un plugin, esté o no instalado */
+    fun preview(ctx: Context, plugin: Plugin, config: Config, size: Size): RemoteViews {
+        val bmp = paint(ctx, plugin, config, config.style(ctx), size, sampled(ctx, plugin, config))
         return face(ctx, bmp, null, plugin.name)
     }
 
-    /** ejecuta un plugin de código con datos de ejemplo y lanza el error si falla */
-    fun test(ctx: Context, plugin: Plugin, config: Config, size: Size): Int {
-        val code = plugin.code ?: return 0
-        val values = HashMap(Time.variables(ctx, config))
-        values.putAll(SAMPLE.filterKeys { PluginRules.VARIABLES[it] in plugin.permissions })
-        return JsEngine.draw(
-            code, size.wDp, size.hDp, config.layout, typed(values), CodeFace.theme(config.style(ctx)),
-        ).size
+    /** ejecuta un plugin de código y lanza el error si falla; null si es un plugin de datos */
+    fun test(ctx: Context, plugin: Plugin, config: Config, size: Size): Drawing? {
+        if (plugin.code == null) return null
+        return execute(plugin, config, config.style(ctx), size, sampled(ctx, plugin, config))
     }
+
+    /** el plugin pinta su fondo si lo declara y la persona no lo ha apagado */
+    private fun own(plugin: Plugin, config: Config) = plugin.ownBackground && config.pluginBackground
+
+    private fun execute(
+        plugin: Plugin, config: Config, style: Style, size: Size, values: Map<String, String>,
+    ): Drawing = JsEngine.draw(
+        plugin.code.orEmpty(), size.wDp, size.hDp, config.layout, typed(values), CodeFace.theme(style),
+        Faces.radius(size.w, size.h, size.d, style) / size.d, own(plugin, config), CodeFace.measurer(size.d),
+    )
 
     /** dibuja un plugin; si su código falla, el widget muestra el motivo */
     private fun paint(
         ctx: Context, plugin: Plugin, config: Config, style: Style, size: Size, values: Map<String, String>,
     ): Bitmap {
-        val code = plugin.code
-        if (code == null) {
+        if (plugin.code == null) {
             val design = plugin.designFor(size.w / size.h.toFloat(), config.layout)
             return PluginFace.draw(size.w, size.h, style, size.d, design, values, config.icon)
         }
         return try {
-            val commands = JsEngine.draw(
-                code, size.wDp, size.hDp, config.layout, typed(values), CodeFace.theme(style),
-            )
-            android.util.Log.d("Punto", "plugin ${plugin.id}: ${commands.size} órdenes")
-            CodeFace.draw(size.w, size.h, style, size.d, commands, config.icon)
+            val drawing = execute(plugin, config, style, size, values)
+            android.util.Log.d("Punto", "plugin ${plugin.id}: ${drawing.commands.size} órdenes")
+            drawing.logs.forEach { android.util.Log.d("Punto", "plugin ${plugin.id} · $it") }
+            CodeFace.draw(size.w, size.h, style, size.d, drawing.commands, config.icon, own(plugin, config))
         } catch (e: Exception) {
             android.util.Log.w("Punto", "plugin ${plugin.id}: ${e.message}")
             CodeFace.error(size.w, size.h, style, size.d, e.message ?: "Error en el código")

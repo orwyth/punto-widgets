@@ -1,9 +1,23 @@
 package pe.punto.widgets
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 
 /** Confirmaciones de plugins compartidas por las pantallas. */
 object PluginSheets {
+    fun copy(activity: Activity, label: String, text: String, done: String) {
+        activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(activity, done, Toast.LENGTH_LONG).show()
+    }
+
+    /** la ficha completa de la API, para que una IA escriba plugins que funcionen a la primera */
+    fun copyGuide(activity: Activity) {
+        val guide = activity.assets.open("guia-ia.md").bufferedReader().use { it.readText() }
+        copy(activity, "Guía de plugins de Punto", guide, "Guía copiada. Pégala en tu IA y describe tu widget.")
+    }
+
     /** muestra autor y permisos; al aceptar instala y llama a [done] */
     fun install(activity: Activity, plugin: Plugin, source: String, done: () -> Unit) {
         val old = PluginStore.get(activity, plugin.id)
