@@ -131,7 +131,7 @@ El widget se redibuja cada minuto y cuando cambian los datos (con música, cada 
 ## 6. JavaScript admitido
 
 Usa estilo sencillo: `var` o `let`, funciones, funciones flecha, plantillas `` `${x}` ``, arreglos, objetos,
-`for`, `Math`, `String`, `Array.map/filter/forEach`.
+`for`, `for...of`, desestructuración, `Math`, `JSON`, `Array.map/filter/forEach/find/includes`, `padStart`.
 
 **No uses:** `class`, `async`/`await`, `import`, operador `...` (spread), valores por defecto en parámetros,
 `?.`, `??`, `const` dentro de bucles (este motor no le crea un valor nuevo en cada vuelta: usa `var` o `let`).

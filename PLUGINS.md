@@ -177,7 +177,8 @@ export default {
 ## Qué JavaScript admite
 
 El motor es [Rhino](https://github.com/mozilla/rhino), que no tiene todo el JavaScript moderno. Funcionan
-`var`, `let`, funciones, funciones flecha, plantillas con `${...}`, arreglos, objetos, `Math` y `JSON`.
+`var`, `let`, funciones, funciones flecha, plantillas con `${...}`, arreglos, objetos, `for...of`,
+desestructuración, `padStart`, `Math` y `JSON`.
 **No** uses `class`, `async`/`await`, `import`, `...`, valores por defecto en parámetros, `?.`, `??`, ni
 `const` dentro de bucles.
 
