@@ -15,7 +15,7 @@ android {
         minSdk = 31
         targetSdk = 35
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.4.$versionCode"
+        versionName = "0.5.$versionCode"
     }
 
     signingConfigs {

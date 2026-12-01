@@ -19,7 +19,6 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.ScrollView
@@ -82,16 +81,7 @@ object Ui {
         }
 
     /** texto dibujado en matriz de puntos, con [pitch] dp entre puntos */
-    fun dotText(ctx: Context, value: String, pitch: Float, color: Int = TEXT): ImageView {
-        val text = value.uppercase()
-        val p = pitch * ctx.resources.displayMetrics.density
-        val bmp = Faces.bitmap((Faces.columns(text) * p).toInt(), (7 * p).toInt())
-        Faces.dots(Canvas(bmp), text, 0f, 0f, p, Style(), color)
-        return ImageView(ctx).apply {
-            setImageBitmap(bmp)
-            contentDescription = value
-        }
-    }
+    fun dotText(ctx: Context, value: String, pitch: Float, color: Int = TEXT) = DotText(ctx, value, pitch, color)
 
     /** encabezado de sección: punto rojo y texto en monoespaciada */
     fun section(ctx: Context, value: String): LinearLayout {
@@ -121,6 +111,7 @@ object Ui {
         } else {
             touchable(this, content)
             setOnClickListener { onClick() }
+            Motion.press(this, 0.975f)
         }
     }
 
@@ -137,6 +128,7 @@ object Ui {
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
+            Motion.press(this)
         }
     }
 
@@ -159,14 +151,17 @@ object Ui {
     }
 
     /** opciones en píldoras; la elegida queda en blanco */
-    fun chips(ctx: Context, key: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit): View =
-        strip(ctx, key, labels.mapIndexed { i, label ->
+    fun chips(ctx: Context, key: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit): View {
+        val changed = Motion.previous(ctx, "chips/$key", selected) != null
+        return strip(ctx, key, labels.mapIndexed { i, label ->
             button(ctx, label, if (i == selected) Look.PRIMARY else Look.SECONDARY) { onPick(i) }.apply {
                 textSize = 13f
                 minHeight = dp(ctx, 40)
                 isSelected = i == selected
+                if (changed && i == selected) Motion.pop(this)
             }
         })
+    }
 
     /**
      * Muestra un widget tal como se verá, sin que responda a toques. Se dibuja a su tamaño real
@@ -241,7 +236,9 @@ object Ui {
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
+        dialog.window?.setWindowAnimations(if (Motion.on(activity)) R.style.Motion_Sheet else R.style.Motion_Still)
         dialog.show()
+        if (Motion.full(activity)) Motion.enter(content.pieces(), rise = 16, delay = 120)
         return dialog
     }
 
@@ -289,7 +286,7 @@ object Ui {
             textSize = 20f
             setPadding(0, 0, 0, dp(activity, 4))
         }, params(activity, dp(activity, 48), dp(activity, 48), end = 14))
-        bar.addView(dotText(activity, title, if (title.length > 9) 2.4f else 3f), params(activity, WRAP))
+        bar.addView(dotText(activity, title, if (title.length > 9) 2.4f else 3f).apply { play(150) }, params(activity, WRAP))
         bar.addView(View(activity), params(activity, 0, 1, weight = 1f))
         if (action != null) bar.addView(button(activity, action, Look.GHOST) { onAction() }.apply { setTextColor(DIM) },
             params(activity, WRAP))

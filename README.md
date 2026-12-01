@@ -8,6 +8,9 @@ Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGI
   y acento, contenedor interior y zona horaria. Hay temas, combinación al azar y selector de cualquier color.
 - Los diseños se acomodan al tamaño o se puede forzar una distribución; la app muestra cómo quedarán.
 - Plugins en JavaScript (editor incluido, prueba en todos los tamaños y fondo propio) o en JSON, con permisos.
+- Animaciones propias (nativas, sin librerías): títulos que se encienden punto por punto, transiciones entre
+  pantallas y pestañas, interruptores y deslizadores con movimiento. En **Ajustes > Animaciones** pueden ser
+  completas, sutiles o ninguna; también se respeta el ajuste del teléfono.
 - Ficha de la API para pedir plugins a una IA: botón **Copiar guía para IA**.
 
 ## Compilar con GitHub Actions

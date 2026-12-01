@@ -11,6 +11,7 @@ import android.text.InputFilter
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -43,6 +44,8 @@ class EditorActivity : Activity() {
     private lateinit var options: LinearLayout
     private lateinit var scroll: ScrollView
     private var drawing = false
+    private var shownTab: Tab? = null
+    private var shownLook = ""
 
     private val existing get() = id != AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -57,6 +60,7 @@ class EditorActivity : Activity() {
             return
         }
         kind = found
+        Motion.screen(this)
         if (existing) setResult(RESULT_CANCELED, result())
         config = when {
             savedInstanceState != null -> Config.fromJson(savedInstanceState.getString(CONFIG))
@@ -127,6 +131,16 @@ class EditorActivity : Activity() {
         outState.putString(SECTION, tab.name)
     }
 
+    override fun finish() {
+        super.finish()
+        Motion.leave(this)
+    }
+
+    override fun onDestroy() {
+        Motion.forget(this)
+        super.onDestroy()
+    }
+
     private fun result() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
 
     private fun change(new: Config) {
@@ -145,12 +159,21 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun drawPreview() {
+    private fun drawPreview(fade: Boolean = false) {
         val s = shapes[shape.coerceIn(0, shapes.lastIndex)]
-        stage.removeAllViews()
+        val old = if (fade && Motion.on(this)) stage.pieces() else emptyList()
+        if (old.isEmpty()) stage.removeAllViews()
         val maxH = resources.configuration.screenHeightDp.let { if (it >= 700) 180 else 134 }
         val view = Ui.preview(this, s.w, s.h, Ui.screenWidth(this) - 56, maxH) { Widgets.views(this, kind, config, it, 0) }
         stage.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
+        // la vista nueva aparece sobre la anterior, que se desvanece y se quita
+        if (old.isNotEmpty()) {
+            view.alpha = 0f
+            view.animate().alpha(1f).setDuration(240).setInterpolator(Motion.EASE)
+            old.forEach { gone ->
+                gone.animate().alpha(0f).setStartDelay(80).setDuration(200).withEndAction { stage.removeView(gone) }
+            }
+        }
     }
 
     private fun plugin(): Plugin? = config.plugin?.let { PluginStore.get(this, it) }
@@ -163,7 +186,11 @@ class EditorActivity : Activity() {
     }
 
     private fun build() {
-        drawPreview()
+        val look = config.toJson() + shape
+        if (look != shownLook) {
+            drawPreview(fade = shownLook.isNotEmpty())
+            shownLook = look
+        }
         sizes.removeAllViews()
         sizes.addView(Ui.chips(this, "tamanos", shapes.map { it.label }, shape) { shape = it; build() })
         val list = available()
@@ -182,6 +209,7 @@ class EditorActivity : Activity() {
                     setPadding(dp(12), dp(6), dp(12), 0)
                 }
                 isSelected = chosen
+                if (chosen && Motion.previous(this@EditorActivity, "tab", item) != null) Motion.pop(this)
                 setOnClickListener {
                     tab = item
                     build()
@@ -197,6 +225,22 @@ class EditorActivity : Activity() {
             Tab.COLORS -> colors()
             Tab.BORDER -> border()
             Tab.FORM -> form()
+        }
+        if (shownTab != tab) {
+            if (shownTab != null) {
+                val direction = if (tab.ordinal > shownTab!!.ordinal) 1 else -1
+                Motion.enter(options.pieces(), dx = 28 * direction)
+            } else {
+                Motion.enter(options.pieces())
+            }
+            options.pieces().filterIsInstance<LinearLayout>().forEach { fillSliders(it) }
+            shownTab = tab
+        }
+    }
+
+    private fun fillSliders(group: ViewGroup) {
+        for (child in group.pieces()) {
+            if (child is DotSlider) child.fillIn() else if (child is ViewGroup) fillSliders(child)
         }
     }
 
@@ -262,7 +306,10 @@ class EditorActivity : Activity() {
 
     // ---------- Temas
     private fun themes() {
-        add(Ui.button(this, "🌈  Combinar al azar") { change(Theme.random(Random.Default).apply(config)) }, 14)
+        add(Ui.button(this, "🌈  Combinar al azar") {
+            change(Theme.random(Random.Default).apply(config))
+            stage.pulse()
+        }, 14)
         note("Cada toque crea una combinación nueva. Luego puedes ajustar cada color.")
         if (hasOwnBackground() && config.pluginBackground) {
             note("Este plugin trae su propio fondo: al aplicar un tema se cambia por el del tema.")
@@ -289,7 +336,10 @@ class EditorActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
             contentDescription = "Tema ${theme.name}"
             minimumHeight = dp(76)
-            setOnClickListener { change(theme.apply(config)) }
+            setOnClickListener {
+                change(theme.apply(config))
+                stage.pulse()
+            }
         }
     }
 

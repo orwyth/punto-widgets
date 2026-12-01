@@ -36,6 +36,7 @@ class CodeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Motion.screen(this)
         val editing = intent.getStringExtra(PLUGIN)
         if (editing != null) draft = "borrador_$editing"
         shape = savedInstanceState?.getInt(SHAPE) ?: 0
@@ -114,6 +115,10 @@ class CodeActivity : Activity() {
         details = (listOf(message) + logs.map { "› $it" }).joinToString("\n")
         status.text = details
         status.setTextColor(if (error) RED else Ui.DIM)
+        if (error) Motion.shake(status) else if (Motion.on(this)) {
+            status.alpha = 0f
+            status.animate().alpha(1f).setDuration(220)
+        }
     }
 
     /** el resultado completo, para leerlo con calma o copiarlo */
@@ -144,6 +149,16 @@ class CodeActivity : Activity() {
         return PluginStore.parse(source)
     }
 
+    override fun finish() {
+        super.finish()
+        Motion.leave(this)
+    }
+
+    override fun onDestroy() {
+        Motion.forget(this)
+        super.onDestroy()
+    }
+
     /** valida, dibuja y explica el resultado; devuelve el plugin si es correcto */
     private fun run(): Plugin? {
         chips()
@@ -154,6 +169,10 @@ class CodeActivity : Activity() {
             val drawing = Widgets.test(this, plugin, Config(), Size.of(this, w, h))
             val view = Ui.preview(this, w, h, Ui.screenWidth(this) - 56, 148) { Widgets.preview(this, plugin, Config(), it) }
             stage.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
+            if (Motion.on(this)) {
+                view.alpha = 0f
+                view.animate().alpha(1f).setDuration(240).setInterpolator(Motion.EASE)
+            }
             val orders = drawing?.let { " · ${it.commands.size} órdenes de dibujo" }.orEmpty()
             report("✓ ${plugin.name} funciona$orders", false, drawing?.logs.orEmpty())
             plugin

@@ -29,10 +29,47 @@ class DotSlider(
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private var shown = value.toFloat()
+    private var grow = 0f
+    private var mover: android.animation.ValueAnimator? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     init {
         isFocusable = true
+    }
+
+    /** al entrar en una pestaña el relleno avanza desde cero */
+    fun fillIn() {
+        if (!Motion.full(context)) return
+        mover?.cancel()
+        val end = value.toFloat()
+        shown = low.toFloat()
+        mover = Motion.run(low.toFloat(), end, 520, 120) {
+            shown = it
+            invalidate()
+        }
+    }
+
+    private fun follow() {
+        if (dragging || !Motion.on(context)) {
+            mover?.cancel()
+            shown = value.toFloat()
+            invalidate()
+            return
+        }
+        mover?.cancel()
+        mover = Motion.run(shown, value.toFloat(), 220) {
+            shown = it
+            invalidate()
+        }
+    }
+
+    private fun lift(up: Boolean) {
+        if (!Motion.on(context)) return
+        Motion.run(grow, if (up) 1f else 0f, 160) {
+            grow = it
+            invalidate()
+        }
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) =
@@ -42,7 +79,7 @@ class DotSlider(
         val edge = px(14f)
         val room = width - 2 * edge
         val count = (room / px(9f)).toInt().coerceIn(10, 48)
-        val at = (value - low) / (high - low).toFloat()
+        val at = ((shown - low) / (high - low).toFloat()).coerceIn(0f, 1f)
         for (i in 0 until count) {
             val x = edge + room * i / (count - 1f)
             paint.color = if (i / (count - 1f) <= at) Ui.TEXT else Ui.STROKE
@@ -50,9 +87,9 @@ class DotSlider(
         }
         val x = edge + room * at
         paint.color = Ui.BG
-        canvas.drawCircle(x, height / 2f, px(13f), paint)
+        canvas.drawCircle(x, height / 2f, px(13f + 2f * grow), paint)
         paint.color = Ui.TEXT
-        canvas.drawCircle(x, height / 2f, px(10f), paint)
+        canvas.drawCircle(x, height / 2f, px(10f + 2f * grow), paint)
         paint.color = Ui.RED
         canvas.drawCircle(x, height / 2f, px(3.5f), paint)
     }
@@ -61,7 +98,7 @@ class DotSlider(
         val v = new.coerceIn(low, high)
         if (v == value) return
         value = v
-        invalidate()
+        follow()
         onMove(v)
     }
 
@@ -82,13 +119,21 @@ class DotSlider(
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
                 if (!dragging && abs(event.x - downX) > slop && abs(event.x - downX) > abs(event.y - downY)) {
                     dragging = true
+                    lift(true)
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) setAt(event.x)
             }
             MotionEvent.ACTION_UP -> {
                 setAt(event.x)
+                if (dragging) lift(false)
+                dragging = false
+                follow()
                 performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (dragging) lift(false)
+                dragging = false
             }
         }
         return true
@@ -117,13 +162,36 @@ class DotSlider(
 }
 
 /** Interruptor propio. */
-class Toggle(context: Context, start: Boolean, private val onChange: (Boolean) -> Unit) : View(context), Checkable {
+class Toggle(
+    context: Context, start: Boolean, private val key: String = "", private val onChange: (Boolean) -> Unit,
+) : View(context), Checkable {
     private var on = start
+    private var progress = if (start) 1f else 0f
+    private var animator: android.animation.ValueAnimator? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     init {
         isClickable = true
         isFocusable = true
+        // si la pantalla se redibujó, este interruptor arranca desde como estaba el anterior
+        if (key.isNotEmpty() && Motion.previous(context, "toggle/$key", start) != null) {
+            progress = if (start) 0f else 1f
+            slide()
+        }
+    }
+
+    private fun slide() {
+        animator?.cancel()
+        val to = if (on) 1f else 0f
+        if (!Motion.on(context)) {
+            progress = to
+            invalidate()
+            return
+        }
+        animator = Motion.run(progress, to, 300, curve = Motion.BOUNCE) {
+            progress = it
+            invalidate()
+        }
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) =
@@ -132,10 +200,14 @@ class Toggle(context: Context, start: Boolean, private val onChange: (Boolean) -
     override fun onDraw(canvas: Canvas) {
         val h = px(30f)
         val top = (height - h) / 2f
-        paint.color = if (on) Ui.RED else Ui.STROKE
+        val t = progress.coerceIn(0f, 1f)
+        val argb = android.animation.ArgbEvaluator()
+        paint.color = argb.evaluate(t, Ui.STROKE, Ui.RED) as Int
         canvas.drawRoundRect(RectF(px(2f), top, width - px(2f), top + h), h / 2f, h / 2f, paint)
-        paint.color = if (on) 0xFFFFFFFF.toInt() else Ui.DIM
-        canvas.drawCircle(if (on) width - px(2f) - h / 2f else px(2f) + h / 2f, height / 2f, h / 2f - px(4f), paint)
+        paint.color = argb.evaluate(t, Ui.DIM, 0xFFFFFFFF.toInt()) as Int
+        val from = px(2f) + h / 2f
+        val to = width - px(2f) - h / 2f
+        canvas.drawCircle(from + (to - from) * progress, height / 2f, h / 2f - px(4f), paint)
     }
 
     override fun performClick(): Boolean {
@@ -148,7 +220,8 @@ class Toggle(context: Context, start: Boolean, private val onChange: (Boolean) -
     override fun setChecked(checked: Boolean) {
         if (checked == on) return
         on = checked
-        invalidate()
+        slide()
+        if (key.isNotEmpty()) Motion.previous(context, "toggle/$key", checked)
         onChange(on)
     }
 
@@ -163,13 +236,16 @@ class Toggle(context: Context, start: Boolean, private val onChange: (Boolean) -
 
     companion object {
         /** fila con título, explicación e interruptor */
-        fun row(ctx: Context, title: String, detail: String, start: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+        fun row(
+            ctx: Context, title: String, detail: String, start: Boolean, key: String = title,
+            onChange: (Boolean) -> Unit,
+        ): LinearLayout {
             val line = Ui.row(ctx).apply { minimumHeight = Ui.dp(ctx, 56) }
             val texts = Ui.column(ctx)
             texts.addView(Ui.text(ctx, title, 15f))
             if (detail.isNotEmpty()) texts.addView(Ui.text(ctx, detail, 12f, Ui.DIM))
             line.addView(texts, Ui.params(ctx, 0, end = 12, weight = 1f))
-            val toggle = Toggle(ctx, start, onChange)
+            val toggle = Toggle(ctx, start, key, onChange)
             toggle.contentDescription = title
             line.addView(toggle)
             line.setOnClickListener { toggle.toggle() }
@@ -179,8 +255,25 @@ class Toggle(context: Context, start: Boolean, private val onChange: (Boolean) -
 }
 
 /** Iconos de 7x7 puntos para la navegación. */
-class DotIcon(context: Context, private val rows: List<String>, private val color: Int) : View(context) {
+class DotIcon(context: Context, private val rows: List<String>, private var color: Int) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** cambia de color con un pequeño rebote */
+    fun show(new: Int) {
+        val old = color
+        color = new
+        if (!Motion.on(context) || old == new) {
+            invalidate()
+            return
+        }
+        val argb = android.animation.ArgbEvaluator()
+        Motion.run(0f, 1f, 320, curve = Motion.BOUNCE) {
+            color = argb.evaluate(it.coerceIn(0f, 1f), old, new) as Int
+            scaleX = 0.85f + 0.15f * it
+            scaleY = scaleX
+            invalidate()
+        }
+    }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) =
         setMeasuredDimension(px(21f).toInt(), px(21f).toInt())
@@ -253,9 +346,22 @@ class Stage(context: Context) : android.widget.FrameLayout(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var look = 0
         set(value) {
+            if (field == value) return
             field = value
             invalidate()
         }
+    private var wave = -1f
+    private var waving: android.animation.ValueAnimator? = null
+
+    /** una onda de puntos recorre el fondo desde el centro */
+    fun pulse() {
+        if (!Motion.full(context)) return
+        waving?.cancel()
+        waving = Motion.run(0f, 1f, 700, curve = android.view.animation.LinearInterpolator()) {
+            wave = if (it >= 1f) -1f else it
+            invalidate()
+        }
+    }
 
     init {
         setWillNotDraw(false)
@@ -274,7 +380,14 @@ class Stage(context: Context) : android.widget.FrameLayout(context) {
         while (y < height - step / 2) {
             var x = step
             while (x < width - step / 2) {
-                canvas.drawCircle(x, y, px(1.1f), paint)
+                var r = px(1.1f)
+                if (wave >= 0f) {
+                    val d = Math.hypot((x - width / 2f).toDouble(), (y - height / 2f).toDouble()).toFloat() /
+                        Math.hypot(width / 2.0, height / 2.0).toFloat()
+                    val k = 1f - min(1f, Math.abs(d - wave * 1.3f) * 5f)
+                    r += px(1.6f) * k
+                }
+                canvas.drawCircle(x, y, r, paint)
                 x += step
             }
             y += step

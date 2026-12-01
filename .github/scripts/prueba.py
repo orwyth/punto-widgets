@@ -139,6 +139,37 @@ def own_background():
     alive("fondo propio")
 
 
+def animations():
+    """con las animaciones del teléfono activadas, recorre la app: nada debe fallar ni quedar a medias"""
+    for name in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]:
+        sh(f"settings put global {name} 1")
+    try:
+        start("MainActivity", "--ei tab 0")
+        time.sleep(2)
+        for label in ["Míos", "Plugins", "Ajustes", "Widgets"]:
+            check(f"animación: pestaña {label}", tap(rf"^{label}$", wait=1.5))
+            alive(f"animación: pestaña {label}")
+        tap(r"^Ajustes$", wait=1.5)
+        for level in ["Sutiles", "Completas", "Ninguna", "Completas"]:
+            check(f"animación: nivel {level}", tap(rf"^{level}$", scrolls=3, wait=1.5))
+            alive(f"animación: nivel {level}")
+        start("EditorActivity", "--es kind CLOCK")
+        time.sleep(2)
+        for label in ["Colores", "Borde", "Forma", "Temas"]:
+            check(f"animación: editor {label}", tap(rf"^{label}$", wait=1.5))
+        check("animación: tema al azar", tap(r"Combinar al azar", wait=1.5))
+        check("animación: tamaño", tap(r"^4×2$", wait=1.5))
+        alive("animación: editor")
+        start("CodeActivity")
+        time.sleep(2)
+        check("animación: probar", tap(r"Probar$", wait=2))
+        check("animación: tamaños", tap(r"^Tamaños$", wait=2))
+        alive("animación: código")
+    finally:
+        for name in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]:
+            sh(f"settings put global {name} 0")
+
+
 def main():
     apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
     result = adb("install", "-r", apk)
@@ -215,7 +246,9 @@ def main():
     time.sleep(8)
     screenshot("inicio")
 
+    animations()
     log = adb("logcat", "-d", "-s", "Punto").stdout
+    check("efecto de títulos", "efecto: título" in log)
     for plugin in ["punto.orbita", "punto.pulso", "tunombre.mi-widget", "orwyth.silver-time"]:
         check(f"dibuja {plugin}", re.search(rf"plugin {re.escape(plugin)}: \d+ órdenes", log) is not None)
     problems = [line for line in log.splitlines() if re.search(r" [WE] Punto", line)]

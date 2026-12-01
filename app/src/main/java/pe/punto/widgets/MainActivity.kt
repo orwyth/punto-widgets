@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -27,7 +28,9 @@ class MainActivity : Activity() {
     private var tab = 0
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
-    private lateinit var navigation: LinearLayout
+    private lateinit var navigation: SlideBar
+    private var shownTab = -1
+    private val icons = ArrayList<DotIcon>()
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -38,10 +41,15 @@ class MainActivity : Activity() {
         content = Ui.column(this).apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
         scroll = ScrollView(this).apply { addView(content) }
         root.addView(scroll, Ui.params(this, height = 0, weight = 1f))
-        navigation = Ui.row(this).apply {
+        val pill = dp(30).toFloat()
+        navigation = SlideBar(this) { canvas, area, paint ->
+            paint.color = Ui.RAISED
+            canvas.drawRoundRect(area, pill, pill, paint)
+        }.apply {
             setPadding(dp(6), dp(6), dp(6), dp(6))
             background = Ui.shape(this@MainActivity, Ui.CARD, 36, Ui.STROKE)
         }
+        pages.forEachIndexed { i, page -> navigation.addView(navItem(i, page), Ui.params(this, 0, weight = 1f)) }
         root.addView(navigation, Ui.params(this).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
         Ui.fitSystem(this, root)
         setContentView(root)
@@ -51,6 +59,11 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(TAB, tab)
+    }
+
+    override fun onDestroy() {
+        Motion.forget(this)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -74,8 +87,22 @@ class MainActivity : Activity() {
             2 -> plugins()
             else -> settings()
         }
-        navigation.removeAllViews()
-        pages.forEachIndexed { i, page -> navigation.addView(navItem(i, page), Ui.params(this, 0, weight = 1f)) }
+        navigation.select(tab)
+        icons.forEachIndexed { i, icon -> icon.show(if (i == tab) Ui.RED else Ui.DIM) }
+        for (i in 0 until navigation.childCount) {
+            val item = navigation.getChildAt(i) as ViewGroup
+            item.isSelected = i == tab
+            (item.getChildAt(1) as TextView).apply {
+                setTextColor(if (i == tab) Ui.TEXT else Ui.DIM)
+                typeface = android.graphics.Typeface.create(if (i == tab) "sans-serif-medium" else "sans-serif", android.graphics.Typeface.NORMAL)
+            }
+        }
+        if (shownTab != tab) {
+            val direction = if (shownTab < 0 || tab > shownTab) 1 else -1
+            // la primera vez entra en cascada; al cambiar de pestaña llegan desde el lado
+            Motion.enter(content.pieces(), dx = if (shownTab < 0) 0 else 36 * direction)
+            shownTab = tab
+        }
         scroll.post { scroll.scrollTo(0, y) }
     }
 
@@ -87,17 +114,23 @@ class MainActivity : Activity() {
             contentDescription = page.title
             isSelected = chosen
         }
-        Ui.touchable(item, Ui.shape(this, if (chosen) Ui.RAISED else 0, 30))
+        Ui.touchable(item, Ui.shape(this, 0, 30))
         item.setOnClickListener { go(index) }
-        item.addView(DotIcon(this, page.icon, if (chosen) Ui.RED else Ui.DIM))
+        item.addView(DotIcon(this, page.icon, if (chosen) Ui.RED else Ui.DIM).also { icons.add(it) })
         item.addView(Ui.text(this, page.title, 11f, if (chosen) Ui.TEXT else Ui.DIM, chosen), Ui.params(this, Ui.WRAP, top = 4))
         return item
     }
 
     private fun header(title: String, subtitle: String) {
         val line = Ui.row(this)
-        line.addView(Ui.dotText(this, title, 4.6f), Ui.params(this, Ui.WRAP, end = 10))
-        line.addView(View(this).apply { background = Ui.oval(Ui.RED) }, Ui.params(this, dp(9), dp(9)))
+        val name = Ui.dotText(this, title, 4.6f).apply { play(100) }
+        val mark = View(this).apply { background = Ui.oval(Ui.RED) }
+        line.addView(name, Ui.params(this, Ui.WRAP, end = 10))
+        line.addView(mark, Ui.params(this, dp(9), dp(9)))
+        line.setOnClickListener {
+            name.play()
+            Motion.pop(mark)
+        }
         content.addView(line, Ui.params(this, top = 22))
         content.addView(Ui.text(this, subtitle, 14f, Ui.DIM), Ui.params(this, top = 10))
     }
@@ -223,7 +256,7 @@ class MainActivity : Activity() {
         }
         val granted = PluginStore.granted(this, plugin)
         for (permission in plugin.permissions) {
-            card.addView(Toggle.row(this, permission.title, permission.detail, permission in granted) { allowed ->
+            card.addView(Toggle.row(this, permission.title, permission.detail, permission in granted, "${plugin.id}/${permission.name}") { allowed ->
                 PluginStore.grant(this, plugin, permission, allowed)
                 Widgets.update(this, Kind.PLUGIN)
                 content.post { show() }
@@ -293,6 +326,22 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         }, Ui.params(this, top = 12))
         add(help, 0)
+        content.addView(Ui.section(this, "Animaciones"))
+        val level = Motion.chosen(this)
+        val card = Ui.card(this)
+        card.addView(Ui.chips(this, "animaciones", Motion.Level.values().map { it.title }, level.ordinal) { i ->
+            Motion.choose(this, Motion.Level.values()[i])
+            shownTab = -1
+            show()
+        })
+        card.addView(Ui.text(this, level.detail, 13f, Ui.DIM), Ui.params(this, top = 10))
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            card.addView(
+                Ui.text(this, "El teléfono tiene las animaciones desactivadas; la app las respeta.", 12f, Ui.RED),
+                Ui.params(this, top = 8),
+            )
+        }
+        add(card, 0)
         about()
     }
 
@@ -333,7 +382,6 @@ class MainActivity : Activity() {
         }
         val line = Ui.row(this)
         val initial = Ui.dotText(this, user.take(1), 3.4f).apply {
-            scaleType = android.widget.ImageView.ScaleType.CENTER
             background = Ui.oval(Ui.RAISED)
         }
         line.addView(initial, Ui.params(this, dp(48), dp(48), end = 14))
