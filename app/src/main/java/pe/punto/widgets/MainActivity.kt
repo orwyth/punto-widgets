@@ -173,6 +173,7 @@ class MainActivity : Activity() {
         add(widgetCard(Kind.DATE, 340, 120))
         add(widgetCard(Kind.MUSIC, 340, 140))
         add(widgetCard(Kind.BUDS, 340, 120))
+        add(widgetCard(Kind.IMAGE, 170, 170))
     }
 
     // ---------- pestaña Míos
@@ -316,6 +317,12 @@ class MainActivity : Activity() {
         permission("Auriculares", "Bluetooth, para leer nombre y batería.", Buds.allowed(this)) {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 1)
         }
+        permission("Calendario", "Para que los plugins muestren tu próximo evento.", Agenda.allowed(this)) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2)
+        }
+        permission("Pasos", "Actividad física, para contar los pasos de hoy.", Steps.allowed(this)) {
+            requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 3)
+        }
         val help = Ui.card(this)
         help.addView(Ui.text(this, "¿Sale bloqueado?", 15f, bold = true))
         help.addView(
@@ -381,8 +388,22 @@ class MainActivity : Activity() {
             }
         }
         val line = Ui.row(this)
-        val initial = Ui.dotText(this, user.take(1), 3.4f).apply {
-            background = Ui.oval(Ui.RAISED)
+        // la foto de GitHub viene dentro de la app; si falta, se dibuja la inicial en puntos
+        val photo = try {
+            assets.open("avatars/${user.lowercase()}.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+        } catch (e: Exception) {
+            null
+        }
+        val initial: View = if (photo != null) {
+            android.widget.ImageView(this).apply {
+                setImageBitmap(photo)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = Ui.oval(Ui.RAISED)
+                clipToOutline = true
+                contentDescription = "Foto de perfil de $user"
+            }
+        } else {
+            Ui.dotText(this, user.take(1), 3.4f).apply { background = Ui.oval(Ui.RAISED) }
         }
         line.addView(initial, Ui.params(this, dp(48), dp(48), end = 14))
         val texts = Ui.column(this)

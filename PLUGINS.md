@@ -223,7 +223,7 @@ Si algo no cumple, la app rechaza el archivo y dice dónde está el error.
 | Campo | Valores |
 |---|---|
 | `id` | único; minúsculas, números, `.`, `-`, `_` (3 a 60). Reimportar el mismo `id` lo reemplaza |
-| `permisos` | `bateria`, `musica`, `auriculares` |
+| `permisos` | `bateria`, `musica`, `auriculares`, `calendario`, `almacenamiento`, `notificaciones`, `pasos` |
 | `tocar` | `nada`, `reloj`, `calendario`, `bluetooth`, `bateria` |
 | `proporcionMinima` | por diseño: se usa el mayor valor que no supere ancho ÷ alto del widget. `1.7` = diseño apaisado |
 | `nombre` (del diseño) | opcional; aparece en **Forma > Distribución** para forzarlo |
@@ -253,6 +253,10 @@ Escríbelos entre llaves, por ejemplo `"{hora}:{minuto}"`. Si un dato no está d
 | `bateria` | `bateria` `cargando` (⚡ o vacío) |
 | `musica` | `cancion` `artista` `progresoMusica` |
 | `auriculares` | `audifonos` `audifonosBateria` |
+| `calendario` | `evento` `eventoHora` `eventoDia` `eventosHoy` |
+| `almacenamiento` | `almacenamientoLibre` `almacenamientoTotal` `almacenamientoUso` `memoriaLibre` `memoriaUso` |
+| `notificaciones` | `notificaciones` |
+| `pasos` | `pasos` |
 
-La zona horaria la elige cada persona en su widget. Los plugins se actualizan cada minuto y cuando cambian
+`calendario` y `pasos` necesitan además el permiso de Android, que la persona activa en **Ajustes**. La zona horaria la elige cada persona en su widget. Los plugins se actualizan cada minuto y cuando cambian
 sus datos; con música sonando, cada cinco segundos.

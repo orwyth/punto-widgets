@@ -76,7 +76,7 @@ class EditorActivity : Activity() {
             Shape("2×1", 170, 80), Shape("2×2", 170, 170), Shape("4×1", 340, 80), Shape("4×2", 340, 170),
         )
         shape = savedInstanceState?.getInt(SHAPE) ?: 0
-        val first = if (kind == Kind.PLUGIN) Tab.CONTENT else Tab.THEMES
+        val first = if (kind == Kind.PLUGIN || kind == Kind.IMAGE) Tab.CONTENT else Tab.THEMES
         tab = savedInstanceState?.getString(SECTION)?.let { name -> Tab.values().firstOrNull { it.name == name } } ?: first
 
         val root = Ui.column(this)
@@ -182,7 +182,7 @@ class EditorActivity : Activity() {
     private fun hasOwnBackground() = kind == Kind.PLUGIN && plugin()?.ownBackground == true
 
     private fun available(): List<Tab> = Tab.values().filter {
-        it != Tab.CONTENT || kind == Kind.CLOCK || kind == Kind.DATE || kind == Kind.PLUGIN
+        it != Tab.CONTENT || kind == Kind.CLOCK || kind == Kind.DATE || kind == Kind.PLUGIN || kind == Kind.IMAGE
     }
 
     private fun build() {
@@ -428,6 +428,7 @@ class EditorActivity : Activity() {
             Kind.DATE -> listOf("Tira", "Calendario", "Cuadrado")
             Kind.BUDS -> listOf("Horizontal", "Vertical", "Número", "Dibujo")
             Kind.MUSIC -> listOf("Fila", "Completa", "Alta")
+            Kind.IMAGE -> emptyList()
             Kind.PLUGIN -> plugin?.layouts?.takeIf { it.size > 1 || plugin.code != null }.orEmpty()
         }
         if (layouts.isNotEmpty()) {
@@ -458,7 +459,7 @@ class EditorActivity : Activity() {
             }
         }
 
-        if (kind != Kind.PLUGIN) {
+        if (kind != Kind.PLUGIN && kind != Kind.IMAGE) {
             section("Detalles")
             if (kind != Kind.DATE) {
                 val detail = when (kind) {
@@ -477,7 +478,33 @@ class EditorActivity : Activity() {
     }
 
     // ---------- Contenido
+    private fun picture() {
+        section("Foto")
+        val photo = Ui.row(this)
+        photo.addView(Ui.button(this, if (config.image == null) "Elegir foto" else "Cambiar foto", Ui.Look.PRIMARY) {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            startActivityForResult(pick, IMAGE)
+        }, Ui.params(this, 0, end = if (config.image == null) 0 else 10, weight = 1f))
+        if (config.image != null) {
+            photo.addView(Ui.button(this, "Quitar") { change(config.copy(image = null)) }, Ui.params(this, 0, weight = 1f))
+        }
+        add(photo, 6)
+        section("Estilo")
+        chips("imagen", listOf("En puntos", "Normal"), config.imageMode) { change(config.copy(imageMode = it)) }
+        if (config.imageMode == 0) {
+            slider("Detalle", 12, 90, config.detail, " puntos") { config.copy(detail = it) }
+            toggle("Colores de la foto", "Cada punto toma el color original", config.original) { config.copy(original = it) }
+            toggle("Invertir", "Claro por oscuro", config.invert) { config.copy(invert = it) }
+        }
+        toggle("Llenar el widget", "Recorta la foto; apagado, se ve entera", config.fill) { config.copy(fill = it) }
+        note("La foto se guarda dentro de la app y se borra sola si ningún widget la usa.")
+    }
+
     private fun content() {
+        if (kind == Kind.IMAGE) {
+            picture()
+            return
+        }
         if (kind == Kind.PLUGIN) {
             section("Plugin")
             val all = PluginStore.all(this)
@@ -491,7 +518,10 @@ class EditorActivity : Activity() {
             }, 14)
         }
         section("Zona horaria")
-        val zone = config.zone?.let { "${Time.city(it)} · ${Time.offset(it)}" } ?: "Hora del teléfono"
+        val zone = config.zone?.let { z ->
+            val name = Time.MORE.firstOrNull { it.first == config.caption && it.second == z }?.first ?: Time.city(z)
+            "$name · ${Time.offset(z)}"
+        } ?: "Hora del teléfono"
         add(Ui.button(this, "$zone  ›") { pickZone() })
         if (kind != Kind.DATE) {
             section("Formato")
@@ -531,11 +561,11 @@ class EditorActivity : Activity() {
     private fun plain(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
     private fun pickZone() {
-        val all: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "Hora del teléfono") +
-            Time.zones().map { it to "${Time.city(it)} · ${Time.offset(it)}" }
+        val all: List<Time.Place?> = listOf<Time.Place?>(null) + Time.places()
+        fun label(p: Time.Place?) = p?.label ?: "Hora del teléfono"
         var shown = all
         Ui.sheet(this, "Zona horaria") { body, close ->
-            val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, shown.map { it.second }.toMutableList()) {
+            val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, shown.map { label(it) }.toMutableList()) {
                 override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup) =
                     (super.getView(position, convertView, parent) as TextView).apply {
                         setTextColor(Ui.TEXT)
@@ -548,15 +578,18 @@ class EditorActivity : Activity() {
             }
             val search = field("Buscar ciudad", "", 40) { query ->
                 val q = plain(query.trim())
-                shown = all.filter { q in plain(it.second) || q in plain(it.first.orEmpty().replace('_', ' ')) }
+                shown = all.filter { q in plain(label(it)) || q in plain(it?.zone.orEmpty().replace('_', ' ')) }
                 adapter.clear()
-                adapter.addAll(shown.map { it.second })
+                adapter.addAll(shown.map { label(it) })
             }
             body.addView(search, Ui.params(this, top = 14))
             body.addView(list, Ui.params(this, height = dp(340), top = 8, weight = 1f))
             list.setOnItemClickListener { _, _, position, _ ->
                 close()
-                change(config.copy(zone = shown[position].first))
+                val place = shown[position]
+                // el nombre bajo la hora sigue a la ciudad, salvo que la persona haya escrito el suyo
+                val own = config.caption.isNotBlank() && all.none { it?.name == config.caption }
+                change(config.copy(zone = place?.zone, caption = if (own) config.caption else place?.name.orEmpty()))
             }
         }
     }
@@ -600,6 +633,12 @@ class EditorActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
+        if (requestCode == IMAGE && resultCode == RESULT_OK && uri != null) {
+            val saved = Photos.import(this, uri)
+            if (saved == null) Toast.makeText(this, "No se pudo abrir la foto", Toast.LENGTH_SHORT).show()
+            else change(config.copy(image = saved))
+            return
+        }
         if (requestCode != PHOTO || resultCode != RESULT_OK || uri == null) return
         val name = Photos.import(this, uri)
         if (name == null) Toast.makeText(this, "No se pudo abrir la foto", Toast.LENGTH_SHORT).show()
@@ -613,5 +652,6 @@ class EditorActivity : Activity() {
         private const val SHAPE = "shape"
         private const val SECTION = "section"
         private const val PHOTO = 20
+        private const val IMAGE = 21
     }
 }

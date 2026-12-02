@@ -24,6 +24,44 @@ object Time {
         "Australia/Sydney" to "Sídney", "Africa/Cairo" to "El Cairo", "UTC" to "UTC",
     )
 
+    /** ciudades que no son una zona por sí mismas (comparten la de otra); se buscan por su nombre */
+    val MORE = listOf(
+        "Barcelona" to "Europe/Madrid", "Valencia" to "Europe/Madrid", "Sevilla" to "Europe/Madrid",
+        "Bilbao" to "Europe/Madrid", "Málaga" to "Europe/Madrid", "Zaragoza" to "Europe/Madrid",
+        "Palma de Mallorca" to "Europe/Madrid", "Granada" to "Europe/Madrid", "Santiago de Compostela" to "Europe/Madrid",
+        "Milán" to "Europe/Rome", "Nápoles" to "Europe/Rome", "Turín" to "Europe/Rome", "Venecia" to "Europe/Rome",
+        "Florencia" to "Europe/Rome", "Múnich" to "Europe/Berlin", "Fráncfort" to "Europe/Berlin",
+        "Hamburgo" to "Europe/Berlin", "Colonia" to "Europe/Berlin", "Ámsterdam" to "Europe/Amsterdam",
+        "Marsella" to "Europe/Paris", "Lyon" to "Europe/Paris", "Niza" to "Europe/Paris", "Manchester" to "Europe/London",
+        "Liverpool" to "Europe/London", "Edimburgo" to "Europe/London", "Oporto" to "Europe/Lisbon",
+        "Guadalajara" to "America/Mexico_City", "Monterrey" to "America/Monterrey", "Cancún" to "America/Cancun",
+        "Medellín" to "America/Bogota", "Cali" to "America/Bogota", "Cartagena" to "America/Bogota",
+        "Arequipa" to "America/Lima", "Cusco" to "America/Lima", "Trujillo" to "America/Lima",
+        "Córdoba" to "America/Argentina/Cordoba", "Rosario" to "America/Argentina/Buenos_Aires",
+        "Montevideo" to "America/Montevideo", "Valparaíso" to "America/Santiago", "Guayaquil" to "America/Guayaquil",
+        "Quito" to "America/Guayaquil", "San Salvador" to "America/El_Salvador", "San José" to "America/Costa_Rica",
+        "Santo Domingo" to "America/Santo_Domingo", "San Juan" to "America/Puerto_Rico",
+        "Río de Janeiro" to "America/Sao_Paulo", "Brasilia" to "America/Sao_Paulo",
+        "Miami" to "America/New_York", "Washington" to "America/New_York", "Boston" to "America/New_York",
+        "Toronto" to "America/Toronto", "San Francisco" to "America/Los_Angeles", "Seattle" to "America/Los_Angeles",
+        "Las Vegas" to "America/Los_Angeles", "Houston" to "America/Chicago", "Dallas" to "America/Chicago",
+        "Pekín" to "Asia/Shanghai", "Hong Kong" to "Asia/Hong_Kong", "Osaka" to "Asia/Tokyo", "Bombay" to "Asia/Kolkata",
+        "Nueva Delhi" to "Asia/Kolkata", "Estambul" to "Europe/Istanbul", "Bangkok" to "Asia/Bangkok",
+        "Singapur" to "Asia/Singapore", "Melbourne" to "Australia/Melbourne", "Auckland" to "Pacific/Auckland",
+        "Johannesburgo" to "Africa/Johannesburg", "Lagos" to "Africa/Lagos", "Casablanca" to "Africa/Casablanca",
+    ).filter { runCatching { ZoneId.of(it.second) }.isSuccess }
+
+    /** lo que muestra el selector: ciudad (nombre que se escribirá bajo la hora, o null) y su zona */
+    class Place(val zone: String, val label: String, val name: String?)
+
+    fun places(): List<Place> {
+        val cities = zones().map { Place(it, "${city(it)} · ${offset(it)}", null) }
+        val extra = MORE.map { (name, zone) -> Place(zone, "$name · ${offset(zone)}", name) }
+        // las ciudades frecuentes primero, el resto por orden alfabético
+        val head = cities.take(CITIES.size)
+        return head + (cities.drop(CITIES.size) + extra).sortedBy { it.label }
+    }
+
     fun city(zone: String): String = CITIES[zone] ?: zone.substringAfterLast('/').replace('_', ' ')
 
     /** zonas disponibles: primero las más usadas */

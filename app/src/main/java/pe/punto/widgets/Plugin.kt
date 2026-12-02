@@ -5,6 +5,10 @@ enum class Permission(val key: String, val title: String, val detail: String) {
     BATTERY("bateria", "Batería", "Nivel de batería y si está cargando"),
     MUSIC("musica", "Música", "Título, artista y avance de lo que suena"),
     EARBUDS("auriculares", "Auriculares", "Nombre y batería de los auriculares conectados"),
+    CALENDAR("calendario", "Calendario", "Título y hora de tu próximo evento (pide además el permiso de Android)"),
+    STORAGE("almacenamiento", "Almacenamiento y memoria", "Espacio libre del teléfono y memoria en uso"),
+    NOTIFICATIONS("notificaciones", "Notificaciones", "Cuántas hay; nunca su contenido (usa el acceso de Música)"),
+    STEPS("pasos", "Pasos", "Pasos de hoy (pide además el permiso de Android)"),
 }
 
 class Element(
@@ -53,6 +57,12 @@ object PluginRules {
         "bateria" to Permission.BATTERY, "cargando" to Permission.BATTERY,
         "cancion" to Permission.MUSIC, "artista" to Permission.MUSIC, "progresoMusica" to Permission.MUSIC,
         "audifonos" to Permission.EARBUDS, "audifonosBateria" to Permission.EARBUDS,
+        "evento" to Permission.CALENDAR, "eventoHora" to Permission.CALENDAR, "eventoDia" to Permission.CALENDAR,
+        "eventosHoy" to Permission.CALENDAR,
+        "almacenamientoLibre" to Permission.STORAGE, "almacenamientoTotal" to Permission.STORAGE,
+        "almacenamientoUso" to Permission.STORAGE, "memoriaLibre" to Permission.STORAGE,
+        "memoriaUso" to Permission.STORAGE,
+        "notificaciones" to Permission.NOTIFICATIONS, "pasos" to Permission.STEPS,
     )
 
     private val ID = Regex("[a-z0-9][a-z0-9_.-]{2,59}")

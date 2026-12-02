@@ -27,6 +27,14 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
+      - name: Fotos de perfil de los creadores (van dentro del APK, la app no usa Internet)
+        run: |
+          mkdir -p app/src/main/assets/avatars
+          for user in Syllkom Orwyth; do
+            file="app/src/main/assets/avatars/$(echo "$user" | tr A-Z a-z).png"
+            curl -fsSL --retry 3 "https://github.com/$user.png?size=192" -o "$file" || { rm -f "$file"; echo "::warning::sin foto de $user"; }
+          done
+          ls -l app/src/main/assets/avatars
       - name: Compilar
         env:
           VERSION_CODE: ${{ github.run_number }}

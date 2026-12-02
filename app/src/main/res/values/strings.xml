@@ -4,5 +4,6 @@
     <string name="date_description">El día y el mes entero en puntos</string>
     <string name="music_description">Controla lo que suena en otra app</string>
     <string name="buds_description">Dibujo y batería de tus auriculares</string>
+    <string name="image_description">Una foto en puntos o normal</string>
     <string name="plugin_description">Diseños añadidos por plugins</string>
 </resources>

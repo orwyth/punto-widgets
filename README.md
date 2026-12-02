@@ -2,11 +2,12 @@
 
 Widgets de matriz de puntos para Android 12 o superior, en Kotlin. La única librería externa es Rhino,
 el motor de JavaScript de los plugins.
-Widgets: Hora, Fecha, Música, Auriculares y los que añadan los [plugins](PLUGINS.md).
+Widgets: Hora, Fecha, Música, Auriculares, Imagen y los que añadan los [plugins](PLUGINS.md).
 
 - Cada widget tiene su propio fondo (color, degradado, foto, opacidad), borde, esquinas, colores de texto
   y acento, contenedor interior y zona horaria. Hay temas, combinación al azar y selector de cualquier color.
 - Los diseños se acomodan al tamaño o se puede forzar una distribución; la app muestra cómo quedarán.
+- Widget **Imagen**: una foto de tu galería en matriz de puntos (detalle, colores originales, invertir) o normal.
 - Plugins en JavaScript (editor incluido, prueba en todos los tamaños y fondo propio) o en JSON, con permisos.
 - Animaciones propias (nativas, sin librerías): títulos que se encienden punto por punto, transiciones entre
   pantallas y pestañas, interruptores y deslizadores con movimiento. En **Ajustes > Animaciones** pueden ser

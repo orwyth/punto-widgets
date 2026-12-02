@@ -35,7 +35,7 @@ export default {
 | `author` | opcional, hasta 40 |
 | `version` | opcional, número |
 | `description` | opcional, hasta 160 |
-| `permissions` | lista con ninguno, alguno o todos: `'bateria'`, `'musica'`, `'auriculares'` |
+| `permissions` | lista con ninguno, alguno o todos: `'bateria'`, `'musica'`, `'auriculares'`, `'calendario'`, `'almacenamiento'`, `'notificaciones'`, `'pasos'` |
 | `tap` | al tocar abre: `'nada'`, `'reloj'`, `'calendario'`, `'bluetooth'`, `'bateria'` |
 | `layouts` | hasta 6 nombres de distribuciones que la persona puede forzar (hasta 18 letras cada uno) |
 | `background` | `'app'` (la app pinta el fondo y el borde) o `'plugin'` (los pintas tú) |
@@ -123,9 +123,18 @@ Si no indicas `color`, se usa `theme.fg`.
 | `musica` | `progresoMusica` | número de 0 a 100 |
 | `auriculares` | `audifonos` | nombre en mayúsculas |
 | `auriculares` | `audifonosBateria` | número de 0 a 100 |
+| `calendario` | `evento` | título del próximo evento (hasta 40 letras) |
+| `calendario` | `eventoHora` | `'15:30'`, `'3:30 PM'` o `'TODO EL DÍA'` |
+| `calendario` | `eventoDia` | `'HOY'`, `'MAÑANA'` o día corto: `'VIE'` |
+| `calendario` | `eventosHoy` | número de eventos que quedan hoy |
+| `almacenamiento` | `almacenamientoLibre`, `memoriaLibre` | texto con un decimal, en GB: `'48.2'` |
+| `almacenamiento` | `almacenamientoTotal` | texto, en GB: `'128'` |
+| `almacenamiento` | `almacenamientoUso`, `memoriaUso` | número de 0 a 100 |
+| `notificaciones` | `notificaciones` | número de notificaciones sin leer (nunca su contenido) |
+| `pasos` | `pasos` | número de pasos de hoy (cuenta desde que se activó el permiso) |
 
 Un dato sin permiso o no disponible (nada sonando, sin auriculares) llega como `undefined`: **siempre**
-prevé ese caso. No hay segundos, clima, notificaciones, pasos ni ningún otro dato.
+prevé ese caso. `calendario` y `pasos` además necesitan el permiso de Android (la persona lo activa en Ajustes). No hay segundos, clima ni ningún otro dato.
 El widget se redibuja cada minuto y cuando cambian los datos (con música, cada 5 segundos): no hay animación.
 
 ## 6. JavaScript admitido

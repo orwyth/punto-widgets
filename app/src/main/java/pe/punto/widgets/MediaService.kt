@@ -28,10 +28,25 @@ class MediaService : NotificationListenerService() {
             }
         }
     }
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) = changed()
+
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) = changed()
+
+    private var lastCount = -1
+
+    private fun changed() {
+        val now = count(this)
+        if (now != lastCount) {
+            lastCount = now ?: -1
+            Widgets.updatePlugins(this, Permission.NOTIFICATIONS)
+        }
+    }
+
     private var registered = false
     private var battery: String? = null
 
     override fun onListenerConnected() {
+        instance = this
         Media.start(this)
         if (!registered) {
             val screen = IntentFilter(Intent.ACTION_SCREEN_ON)
@@ -54,8 +69,20 @@ class MediaService : NotificationListenerService() {
     }
 
     private fun release() {
+        if (instance === this) instance = null
         if (registered) unregisterReceiver(receiver)
         registered = false
         Media.stop()
+    }
+
+    companion object {
+        private var instance: MediaService? = null
+
+        /** notificaciones que la persona puede descartar, sin las fijas de música o servicios; null sin acceso */
+        fun count(ctx: Context): Int? = try {
+            instance?.activeNotifications?.count { it.isClearable && it.packageName != ctx.packageName }
+        } catch (e: Exception) {
+            null
+        }
     }
 }

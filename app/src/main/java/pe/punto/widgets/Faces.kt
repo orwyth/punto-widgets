@@ -183,6 +183,81 @@ object Faces {
         return bmp
     }
 
+    /** foto en puntos (o normal) dentro del widget; sin foto muestra una invitación a elegirla */
+    fun picture(w: Int, h: Int, s: Style, d: Float, image: Bitmap?, cfg: Config): Bitmap {
+        val bmp = background(w, h, s, d)
+        val c = Canvas(bmp)
+        val pad = padding(12f, 0.07f, w, h, d, s)
+        val box = RectF(pad, pad, w - pad, h - pad)
+        if (box.width() < 4f || box.height() < 4f) return bmp
+        if (image == null) {
+            val size = min(13f * d, h * 0.14f)
+            dotsIn(c, "IMG", RectF(box.left, box.top, box.right, box.bottom - size * 2.4f), s, s.dim)
+            label(c, "ELIGE UNA FOTO", w / 2f, h - pad - size * 0.2f, size, s.dim, box.width(), Align.CENTER)
+            return bmp
+        }
+        // parte de la foto que se ve: llena la caja (recorta) o entra entera
+        val iw = image.width.toFloat()
+        val ih = image.height.toFloat()
+        val scale = if (cfg.fill) maxOf(box.width() / iw, box.height() / ih) else min(box.width() / iw, box.height() / ih)
+        val shownW = min(iw * scale, box.width())
+        val shownH = min(ih * scale, box.height())
+        val dest = RectF(
+            box.centerX() - shownW / 2f, box.centerY() - shownH / 2f,
+            box.centerX() + shownW / 2f, box.centerY() + shownH / 2f,
+        )
+        val src = android.graphics.Rect(
+            (iw / 2f - shownW / scale / 2f).toInt().coerceAtLeast(0), (ih / 2f - shownH / scale / 2f).toInt().coerceAtLeast(0),
+            (iw / 2f + shownW / scale / 2f).toInt().coerceAtMost(image.width), (ih / 2f + shownH / scale / 2f).toInt().coerceAtMost(image.height),
+        )
+        if (cfg.imageMode == 1) {
+            val round = (radius(w, h, d, s) - pad).coerceAtLeast(2f * d)
+            c.save()
+            c.clipPath(Path().apply { addRoundRect(dest, round, round, Path.Direction.CW) })
+            c.drawBitmap(image, src, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.restore()
+            return bmp
+        }
+        // puntos: una rejilla cuadrada que cubre [dest]; cada punto toma el color medio de su casilla
+        val pitch = (min(dest.width(), dest.height()) / cfg.detail.coerceIn(8, 120)).coerceAtLeast(2f * d)
+        val cols = (dest.width() / pitch).toInt().coerceAtLeast(1)
+        val rows = (dest.height() / pitch).toInt().coerceAtLeast(1)
+        val small = bitmap(cols, rows)
+        Canvas(small).drawBitmap(image, src, android.graphics.Rect(0, 0, cols, rows), Paint(Paint.FILTER_BITMAP_FLAG))
+        val pixels = IntArray(cols * rows)
+        small.getPixels(pixels, 0, cols, 0, 0, cols, rows)
+        small.recycle()
+        val lumas = FloatArray(pixels.size) { i ->
+            val p = pixels[i]
+            (((p shr 16) and 255) * 0.299f + ((p shr 8) and 255) * 0.587f + (p and 255) * 0.114f) / 255f
+        }
+        // estira el contraste para que una foto apagada o muy clara también se vea
+        val sorted = lumas.sortedArray()
+        val low = sorted[(sorted.size * 0.04f).toInt()]
+        val high = sorted[((sorted.size - 1) * 0.96f).toInt()]
+        val range = (high - low).coerceAtLeast(0.15f)
+        val x0 = dest.centerX() - cols * pitch / 2f
+        val y0 = dest.centerY() - rows * pitch / 2f
+        val on = Paint(Paint.ANTI_ALIAS_FLAG)
+        val off = paint(s.off)
+        for (row in 0 until rows) for (col in 0 until cols) {
+            val i = row * cols + col
+            var amount = ((lumas[i] - low) / range).coerceIn(0f, 1f)
+            // en fondo oscuro lo claro enciende más; en fondo claro, lo oscuro
+            if (s.light) amount = 1f - amount
+            if (cfg.invert) amount = 1f - amount
+            val cx = x0 + (col + 0.5f) * pitch
+            val cy = y0 + (row + 0.5f) * pitch
+            if (amount < 0.08f) {
+                c.drawCircle(cx, cy, pitch * 0.12f, off)
+                continue
+            }
+            on.color = if (cfg.original) pixels[i] or (0xFF shl 24) else s.fg
+            c.drawCircle(cx, cy, pitch * (0.14f + 0.34f * Math.sqrt(amount.toDouble()).toFloat()), on)
+        }
+        return bmp
+    }
+
     class Day(
         val day: Int, val weekday: String, val month: String, val firstColumn: Int, val daysInMonth: Int,
         val caption: String? = null,

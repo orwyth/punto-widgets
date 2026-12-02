@@ -109,6 +109,12 @@ data class Config(
     val background3: Int? = null,
     val borderColor2: Int? = null,
     val pluginBackground: Boolean = true,   // usar el fondo que trae el plugin, si trae uno
+    val image: String? = null,      // foto del widget Imagen
+    val imageMode: Int = 0,         // 0 en puntos, 1 normal
+    val detail: Int = 40,           // puntos a lo largo del lado corto
+    val original: Boolean = false,  // puntos con los colores de la foto
+    val invert: Boolean = false,    // claro <-> oscuro
+    val fill: Boolean = true,       // llenar la caja (recorta) o mostrarla entera
 ) {
     fun toJson(): String = JSONObject()
         .put("background", background).put("opacity", opacity).put("accent", accent)
@@ -121,6 +127,8 @@ data class Config(
         .put("margin", margin).put("dot", dot).put("labels", labels).put("cover", cover)
         .put("layout", layout).putOpt("background3", background3).putOpt("borderColor2", borderColor2)
         .put("pluginBackground", pluginBackground)
+        .put("image", image ?: "").put("imageMode", imageMode).put("detail", detail)
+        .put("original", original).put("invert", invert).put("fill", fill)
         .toString()
 
     fun style(ctx: Context) = Style(
@@ -132,7 +140,10 @@ data class Config(
     )
 
     /** vuelve a la apariencia original sin tocar zona, nombre, plugin ni dibujo */
-    fun restyled() = Config(zone = zone, hours = hours, caption = caption, icon = icon, plugin = plugin)
+    fun restyled() = Config(
+        zone = zone, hours = hours, caption = caption, icon = icon, plugin = plugin, image = image,
+        imageMode = imageMode, detail = detail, original = original, invert = invert, fill = fill,
+    )
 
     companion object {
         fun fromJson(text: String?): Config {
@@ -152,6 +163,8 @@ data class Config(
                     color("plateColor"), o.optInt("margin", 100), o.optBoolean("dot", true),
                     o.optBoolean("labels", true), o.optBoolean("cover", true), o.optInt("layout", 0),
                     color("background3"), color("borderColor2"), o.optBoolean("pluginBackground", true),
+                    o.optString("image").ifEmpty { null }, o.optInt("imageMode", 0), o.optInt("detail", 40),
+                    o.optBoolean("original", false), o.optBoolean("invert", false), o.optBoolean("fill", true),
                 )
             } catch (e: Exception) {
                 base
@@ -219,7 +232,7 @@ object Photos {
     /** borra fotos de hace más de un día que ningún widget usa */
     fun clean(ctx: Context) {
         val used = Store.prefs(ctx).all.filterKeys { it.startsWith("widget_") }
-            .values.mapNotNull { Config.fromJson(it as? String).photo }.toSet()
+            .values.flatMap { Config.fromJson(it as? String).let { c -> listOfNotNull(c.photo, c.image) } }.toSet()
         val old = System.currentTimeMillis() - 86_400_000L
         folder(ctx).listFiles()?.filter { it.name !in used && it.lastModified() < old }?.forEach { it.delete() }
     }

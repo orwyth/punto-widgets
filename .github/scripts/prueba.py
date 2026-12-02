@@ -150,6 +150,8 @@ def animations():
             check(f"animación: pestaña {label}", tap(rf"^{label}$", wait=1.5))
             alive(f"animación: pestaña {label}")
         tap(r"^Ajustes$", wait=1.5)
+        check("Ajustes: permiso Calendario", look(r"^Calendario$", 4))
+        check("Ajustes: permiso Pasos", look(r"^Pasos$", 4))
         for level in ["Sutiles", "Completas", "Ninguna", "Completas"]:
             check(f"animación: nivel {level}", tap(rf"^{level}$", scrolls=3, wait=1.5))
             alive(f"animación: nivel {level}")
@@ -239,7 +241,7 @@ def main():
     check("copiar guía para IA", tap(r"^Copiar guía para IA$"))
     alive("copiar guía")
     own_background()
-    for kind, provider in [("CLOCK", "ClockWidget"), ("MUSIC", "MusicWidget")]:
+    for kind, provider in [("CLOCK", "ClockWidget"), ("MUSIC", "MusicWidget"), ("IMAGE", "ImageWidget")]:
         start("EditorActivity", f"--es kind {kind}")
         pin(provider, kind)
     sh("input keyevent KEYCODE_HOME")

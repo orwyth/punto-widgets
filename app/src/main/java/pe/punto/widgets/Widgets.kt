@@ -20,6 +20,7 @@ enum class Kind(val title: String, val description: String, val provider: Class<
     DATE("Fecha", "El día y el mes entero en puntos", DateWidget::class.java, 340, 110),
     MUSIC("Música", "Controla lo que suena en otra app", MusicWidget::class.java, 340, 130),
     BUDS("Auriculares", "Dibujo y batería de tus auriculares", BudsWidget::class.java, 340, 110),
+    IMAGE("Imagen", "Una foto en puntos o normal", ImageWidget::class.java, 170, 170),
     PLUGIN("Plugin", "Diseños añadidos por plugins", PluginWidget::class.java, 170, 170);
 
     fun component(ctx: Context) = ComponentName(ctx, provider)
@@ -94,6 +95,10 @@ object Widgets {
                 face(ctx, bmp, open(ctx, 3, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)), "Batería de auriculares")
             }
             Kind.MUSIC -> Media.views(ctx, size, style, config.layout, sample = id == 0)
+            Kind.IMAGE -> {
+                val bmp = Faces.picture(size.w, size.h, style, size.d, config.image?.let { Photos.load(ctx, it) }, config)
+                face(ctx, bmp, null, "Imagen")
+            }
             Kind.PLUGIN -> plugin(ctx, config, style, size, id)
         }
     }
@@ -107,6 +112,9 @@ object Widgets {
     private val SAMPLE = mapOf(
         "bateria" to "76", "cargando" to "", "cancion" to "Nombre de la canción", "artista" to "Artista",
         "progresoMusica" to "40", "audifonos" to "MIS AUDÍFONOS", "audifonosBateria" to "80",
+        "evento" to "Reunión de equipo", "eventoHora" to "15:30", "eventoDia" to "HOY", "eventosHoy" to "3",
+        "almacenamientoLibre" to "48.2", "almacenamientoTotal" to "128", "almacenamientoUso" to "62",
+        "memoriaLibre" to "3.1", "memoriaUso" to "58", "notificaciones" to "4", "pasos" to "6240",
     )
 
     /** datos para vistas previas: los reales si hay permiso y, si no, de ejemplo */
@@ -165,7 +173,8 @@ object Widgets {
     /** datos que los plugins de código reciben como número */
     private val NUMBERS = setOf(
         "bateria", "audifonosBateria", "progresoMusica", "porcentajeDia", "porcentajeAño", "diaDelMes",
-        "diasDelMes", "diaDelAño", "diasDelAño", "semana", "año",
+        "diasDelMes", "diaDelAño", "diasDelAño", "semana", "año", "almacenamientoUso", "memoriaUso",
+        "notificaciones", "pasos", "eventosHoy",
     )
 
     private fun plugin(ctx: Context, config: Config, style: Style, size: Size, id: Int): RemoteViews {
@@ -206,6 +215,15 @@ object Widgets {
             buds.name?.let { values["audifonos"] = it.uppercase() }
             buds.main?.let { values["audifonosBateria"] = it.toString() }
         }
+        if (Permission.CALENDAR in granted) Agenda.next(ctx)?.let {
+            values["evento"] = it.title
+            values["eventoHora"] = it.time
+            values["eventoDia"] = it.when_
+            values["eventosHoy"] = it.today.toString()
+        }
+        if (Permission.STORAGE in granted) values.putAll(Device.variables(ctx))
+        if (Permission.NOTIFICATIONS in granted) MediaService.count(ctx)?.let { values["notificaciones"] = it.toString() }
+        if (Permission.STEPS in granted) Steps.today(ctx)?.let { values["pasos"] = it.toString() }
         return values
     }
 
@@ -236,6 +254,7 @@ object Widgets {
 
     fun updateAll(ctx: Context) {
         Media.start(ctx)
+        Steps.start(ctx)
         Kind.values().forEach { update(ctx, it) }
         Ticker.arm(ctx)
     }
@@ -261,6 +280,7 @@ abstract class BaseWidget : AppWidgetProvider() {
 class ClockWidget : BaseWidget()
 class DateWidget : BaseWidget()
 class BudsWidget : BaseWidget()
+class ImageWidget : BaseWidget()
 class PluginWidget : BaseWidget()
 
 /** recibe el identificador del widget recién añadido desde la app y le aplica lo elegido en el editor */
