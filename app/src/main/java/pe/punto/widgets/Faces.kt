@@ -210,11 +210,19 @@ object Faces {
             (iw / 2f - shownW / scale / 2f).toInt().coerceAtLeast(0), (ih / 2f - shownH / scale / 2f).toInt().coerceAtLeast(0),
             (iw / 2f + shownW / scale / 2f).toInt().coerceAtMost(image.width), (ih / 2f + shownH / scale / 2f).toInt().coerceAtMost(image.height),
         )
+        val alpha = cfg.imageOpacity.coerceIn(0, 100) * 255 / 100
+        // esquinas de la imagen: 0 rectas, 100 círculo (o píldora)
+        val corner = min(dest.width(), dest.height()) / 2f * cfg.imageRound.coerceIn(0, 100) / 100f
+        fun inside(x: Float, y: Float): Boolean {
+            if (corner <= 0f) return true
+            val dx = maxOf(dest.left + corner - x, x - (dest.right - corner), 0f)
+            val dy = maxOf(dest.top + corner - y, y - (dest.bottom - corner), 0f)
+            return dx * dx + dy * dy <= corner * corner
+        }
         if (cfg.imageMode == 1) {
-            val round = (radius(w, h, d, s) - pad).coerceAtLeast(2f * d)
             c.save()
-            c.clipPath(Path().apply { addRoundRect(dest, round, round, Path.Direction.CW) })
-            c.drawBitmap(image, src, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.clipPath(Path().apply { addRoundRect(dest, corner, corner, Path.Direction.CW) })
+            c.drawBitmap(image, src, dest, Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha })
             c.restore()
             return bmp
         }
@@ -239,7 +247,7 @@ object Faces {
         val x0 = dest.centerX() - cols * pitch / 2f
         val y0 = dest.centerY() - rows * pitch / 2f
         val on = Paint(Paint.ANTI_ALIAS_FLAG)
-        val off = paint(s.off)
+        val off = paint(Style.withAlpha(s.off, cfg.imageOpacity))
         for (row in 0 until rows) for (col in 0 until cols) {
             val i = row * cols + col
             var amount = ((lumas[i] - low) / range).coerceIn(0f, 1f)
@@ -248,11 +256,12 @@ object Faces {
             if (cfg.invert) amount = 1f - amount
             val cx = x0 + (col + 0.5f) * pitch
             val cy = y0 + (row + 0.5f) * pitch
+            if (!inside(cx, cy)) continue
             if (amount < 0.08f) {
                 c.drawCircle(cx, cy, pitch * 0.12f, off)
                 continue
             }
-            on.color = if (cfg.original) pixels[i] or (0xFF shl 24) else s.fg
+            on.color = Style.withAlpha(if (cfg.original) pixels[i] or (0xFF shl 24) else s.fg, cfg.imageOpacity)
             c.drawCircle(cx, cy, pitch * (0.14f + 0.34f * Math.sqrt(amount.toDouble()).toFloat()), on)
         }
         return bmp

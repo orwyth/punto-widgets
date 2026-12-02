@@ -96,7 +96,7 @@ object Widgets {
             }
             Kind.MUSIC -> Media.views(ctx, size, style, config.layout, sample = id == 0)
             Kind.IMAGE -> {
-                val bmp = Faces.picture(size.w, size.h, style, size.d, config.image?.let { Photos.load(ctx, it) }, config)
+                val bmp = Faces.picture(size.w, size.h, style, size.d, config.image?.let { Photos.load(ctx, it) }?.let { config.edited(it) }, config)
                 face(ctx, bmp, null, "Imagen")
             }
             Kind.PLUGIN -> plugin(ctx, config, style, size, id)

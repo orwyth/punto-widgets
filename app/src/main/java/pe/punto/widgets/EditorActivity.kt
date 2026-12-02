@@ -489,6 +489,27 @@ class EditorActivity : Activity() {
             photo.addView(Ui.button(this, "Quitar") { change(config.copy(image = null)) }, Ui.params(this, 0, weight = 1f))
         }
         add(photo, 6)
+        if (config.image != null) {
+            section("Editar foto")
+            val tools = Ui.row(this)
+            tools.addView(Ui.button(this, "Girar ↻") { change(config.copy(rotation = (config.rotation + 1) % 4)) },
+                Ui.params(this, 0, end = 8, weight = 1f))
+            tools.addView(Ui.button(this, "Voltear ↔") { change(config.copy(flipH = !config.flipH)) },
+                Ui.params(this, 0, end = 8, weight = 1f))
+            tools.addView(Ui.button(this, "Voltear ↕") { change(config.copy(flipV = !config.flipV)) },
+                Ui.params(this, 0, weight = 1f))
+            add(tools, 6)
+            add(Ui.text(this, "Recortar", 14f), 14)
+            slider("Izquierda", 0, 45, config.cropL, "%") { config.copy(cropL = it) }
+            slider("Derecha", 0, 45, config.cropR, "%") { config.copy(cropR = it) }
+            slider("Arriba", 0, 45, config.cropT, "%") { config.copy(cropT = it) }
+            slider("Abajo", 0, 45, config.cropB, "%") { config.copy(cropB = it) }
+            if (config.cropL + config.cropR + config.cropT + config.cropB + config.rotation % 4 > 0 || config.flipH || config.flipV) {
+                add(Ui.button(this, "Deshacer cambios de la foto") {
+                    change(config.copy(rotation = 0, flipH = false, flipV = false, cropL = 0, cropR = 0, cropT = 0, cropB = 0))
+                }, 12)
+            }
+        }
         section("Estilo")
         chips("imagen", listOf("En puntos", "Normal"), config.imageMode) { change(config.copy(imageMode = it)) }
         if (config.imageMode == 0) {
@@ -497,6 +518,10 @@ class EditorActivity : Activity() {
             toggle("Invertir", "Claro por oscuro", config.invert) { config.copy(invert = it) }
         }
         toggle("Llenar el widget", "Recorta la foto; apagado, se ve entera", config.fill) { config.copy(fill = it) }
+        section("Bordes y transparencia")
+        slider("Esquinas de la imagen", 0, 100, config.imageRound, "%") { config.copy(imageRound = it) }
+        slider("Opacidad de la imagen", 10, 100, config.imageOpacity, "%") { config.copy(imageOpacity = it) }
+        note("La opacidad del fondo se cambia en Colores y no afecta a la imagen.")
         note("La foto se guarda dentro de la app y se borra sola si ningún widget la usa.")
     }
 

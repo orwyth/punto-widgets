@@ -115,6 +115,15 @@ data class Config(
     val original: Boolean = false,  // puntos con los colores de la foto
     val invert: Boolean = false,    // claro <-> oscuro
     val fill: Boolean = true,       // llenar la caja (recorta) o mostrarla entera
+    val imageRound: Int = 0,        // esquinas de la imagen: 0 rectas, 100 círculo
+    val imageOpacity: Int = 100,    // independiente de la del fondo
+    val rotation: Int = 0,          // giros de 90° a la derecha
+    val flipH: Boolean = false,
+    val flipV: Boolean = false,
+    val cropL: Int = 0,             // recorte por lado, en %
+    val cropT: Int = 0,
+    val cropR: Int = 0,
+    val cropB: Int = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("background", background).put("opacity", opacity).put("accent", accent)
@@ -129,6 +138,9 @@ data class Config(
         .put("pluginBackground", pluginBackground)
         .put("image", image ?: "").put("imageMode", imageMode).put("detail", detail)
         .put("original", original).put("invert", invert).put("fill", fill)
+        .put("imageRound", imageRound).put("imageOpacity", imageOpacity).put("rotation", rotation)
+        .put("flipH", flipH).put("flipV", flipV).put("cropL", cropL).put("cropT", cropT)
+        .put("cropR", cropR).put("cropB", cropB)
         .toString()
 
     fun style(ctx: Context) = Style(
@@ -143,7 +155,25 @@ data class Config(
     fun restyled() = Config(
         zone = zone, hours = hours, caption = caption, icon = icon, plugin = plugin, image = image,
         imageMode = imageMode, detail = detail, original = original, invert = invert, fill = fill,
+        imageRound = imageRound, imageOpacity = imageOpacity, rotation = rotation, flipH = flipH, flipV = flipV,
+        cropL = cropL, cropT = cropT, cropR = cropR, cropB = cropB,
     )
+
+    /** la foto con los giros, volteos y recortes elegidos */
+    fun edited(src: Bitmap): Bitmap {
+        if (rotation % 4 == 0 && !flipH && !flipV && cropL + cropT + cropR + cropB == 0) return src
+        val m = android.graphics.Matrix()
+        m.postRotate(90f * (rotation % 4))
+        m.postScale(if (flipH) -1f else 1f, if (flipV) -1f else 1f)
+        val turned = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+        val l = turned.width * cropL.coerceIn(0, 45) / 100
+        val t = turned.height * cropT.coerceIn(0, 45) / 100
+        val r = turned.width * cropR.coerceIn(0, 45) / 100
+        val b = turned.height * cropB.coerceIn(0, 45) / 100
+        val w = (turned.width - l - r).coerceAtLeast(1)
+        val h = (turned.height - t - b).coerceAtLeast(1)
+        return if (l + t + r + b == 0) turned else Bitmap.createBitmap(turned, l, t, w, h)
+    }
 
     companion object {
         fun fromJson(text: String?): Config {
@@ -165,6 +195,9 @@ data class Config(
                     color("background3"), color("borderColor2"), o.optBoolean("pluginBackground", true),
                     o.optString("image").ifEmpty { null }, o.optInt("imageMode", 0), o.optInt("detail", 40),
                     o.optBoolean("original", false), o.optBoolean("invert", false), o.optBoolean("fill", true),
+                    o.optInt("imageRound", 0), o.optInt("imageOpacity", 100), o.optInt("rotation", 0),
+                    o.optBoolean("flipH", false), o.optBoolean("flipV", false), o.optInt("cropL", 0),
+                    o.optInt("cropT", 0), o.optInt("cropR", 0), o.optInt("cropB", 0),
                 )
             } catch (e: Exception) {
                 base
