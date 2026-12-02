@@ -150,8 +150,8 @@ def animations():
             check(f"animación: pestaña {label}", tap(rf"^{label}$", wait=1.5))
             alive(f"animación: pestaña {label}")
         tap(r"^Ajustes$", wait=1.5)
-        check("Ajustes: permiso Calendario", look(r"^Calendario$", 4))
-        check("Ajustes: permiso Pasos", look(r"^Pasos$", 4))
+        check("Ajustes: permiso Calendario", look(r"^Calendario$", 4) is not None)
+        check("Ajustes: permiso Pasos", look(r"^Pasos$", 4) is not None)
         for level in ["Sutiles", "Completas", "Ninguna", "Completas"]:
             check(f"animación: nivel {level}", tap(rf"^{level}$", scrolls=3, wait=1.5))
             alive(f"animación: nivel {level}")
