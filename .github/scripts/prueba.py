@@ -167,6 +167,14 @@ def animations():
         check("animación: probar", tap(r"Probar$", wait=2))
         check("animación: tamaños", tap(r"^Tamaños$", wait=2))
         alive("animación: código")
+        start("IconActivity")
+        time.sleep(2)
+        check("iconos: lista de apps", tap(r"^(Settings|Configuración|Ajustes)$", wait=2))
+        check("iconos: diseñador", look(r"^Detalle$", 3) is not None)
+        check("iconos: invertir", tap(r"^Invertir$", scrolls=3, wait=1))
+        check("iconos: añadir", tap(r"^Añadir a la pantalla de inicio$", scrolls=4, wait=2))
+        sh("input keyevent KEYCODE_BACK")
+        alive("iconos")
     finally:
         for name in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]:
             sh(f"settings put global {name} 0")
@@ -251,6 +259,7 @@ def main():
     animations()
     log = adb("logcat", "-d", "-s", "Punto").stdout
     check("efecto de títulos", "efecto: título" in log)
+    check("acceso directo solicitado", "acceso directo solicitado" in log)
     for plugin in ["punto.orbita", "punto.pulso", "tunombre.mi-widget", "orwyth.silver-time"]:
         check(f"dibuja {plugin}", re.search(rf"plugin {re.escape(plugin)}: \d+ órdenes", log) is not None)
     problems = [line for line in log.splitlines() if re.search(r" [WE] Punto", line)]

@@ -174,6 +174,9 @@ class MainActivity : Activity() {
         add(widgetCard(Kind.MUSIC, 340, 140))
         add(widgetCard(Kind.BUDS, 340, 120))
         add(widgetCard(Kind.IMAGE, 170, 170))
+        val icons = Ui.card(this) { startActivity(Intent(this, IconActivity::class.java)) }
+        icons.addView(caption("Iconos de apps", "Crea un acceso directo a cualquier app con su icono en puntos"))
+        add(icons, 18)
     }
 
     // ---------- pestaña Míos

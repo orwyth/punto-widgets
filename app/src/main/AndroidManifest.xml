@@ -38,6 +38,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".IconActivity" android:exported="false" />
+
         <activity
             android:name=".CodeActivity"
             android:exported="false"
