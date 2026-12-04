@@ -169,7 +169,7 @@ def animations():
         alive("animación: código")
         start("IconActivity")
         time.sleep(2)
-        check("iconos: lista de apps", tap(r"^(Settings|Configuración|Ajustes)$", wait=2))
+        check("iconos: lista de apps", tap(r"^(Camera|Clock|Contacts|Phone|Messages|Settings|Chrome|Files|Calendar)$", scrolls=10, wait=2))
         check("iconos: diseñador", look(r"^Detalle$", 3) is not None)
         check("iconos: invertir", tap(r"^Invertir$", scrolls=3, wait=1))
         check("iconos: añadir", tap(r"^Añadir a la pantalla de inicio$", scrolls=4, wait=2))
