@@ -31,6 +31,7 @@ class IconActivity : Activity() {
     private var name = ""
     private lateinit var shown: ImageView
     private var last: Bitmap? = null
+    private var legacy = false
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -172,6 +173,12 @@ class IconActivity : Activity() {
         }
         holder.addView(flip, Ui.params(this, top = 14))
 
+        holder.addView(
+            Toggle.row(this, "Sin insignia de Punto", "Método antiguo: evita la miniatura de Punto en la esquina, pero no todos los launchers lo aceptan", legacy, "legacy") {
+                legacy = it
+            },
+            Ui.params(this, top = 8),
+        )
         holder.addView(Ui.button(this, "Añadir a la pantalla de inicio", Ui.Look.PRIMARY) { pin() }, Ui.params(this, top = 22))
         holder.addView(
             Ui.text(this, "El sistema te pedirá confirmar. El icono original sigue en el cajón de apps; si quieres, quítalo de tu pantalla de inicio.", 12f, Ui.DIM),
@@ -199,8 +206,22 @@ class IconActivity : Activity() {
     private fun pin() {
         val chosen = app ?: return
         val icon = last ?: return
-        val manager = getSystemService(ShortcutManager::class.java)
         val open = packageManager.getLaunchIntentForPackage(chosen.pkg)
+        if (legacy && open != null) {
+            // el método antiguo crea un acceso directo "suelto", sin la insignia de la app que lo publica
+            val visible = Bitmap.createBitmap(icon, 72, 72, 288, 288)
+            sendBroadcast(
+                Intent("com.android.launcher.action.INSTALL_SHORTCUT")
+                    .putExtra(Intent.EXTRA_SHORTCUT_INTENT, open)
+                    .putExtra(Intent.EXTRA_SHORTCUT_NAME, name.ifBlank { chosen.label }.take(24))
+                    .putExtra(Intent.EXTRA_SHORTCUT_ICON, visible)
+                    .putExtra("duplicate", true),
+            )
+            Toast.makeText(this, "Pedido enviado. Si no aparece, apaga \"Sin insignia\" y usa el método normal.", Toast.LENGTH_LONG).show()
+            android.util.Log.d("Punto", "acceso directo solicitado (antiguo): ${chosen.pkg}")
+            return
+        }
+        val manager = getSystemService(ShortcutManager::class.java)
         if (manager == null || open == null || !manager.isRequestPinShortcutSupported) {
             Toast.makeText(this, "Tu launcher no permite crear accesos directos", Toast.LENGTH_LONG).show()
             return
