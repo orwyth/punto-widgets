@@ -169,8 +169,10 @@ def animations():
         alive("animación: código")
         start("IconActivity")
         time.sleep(2)
+        screenshot("iconos-lista")
         check("iconos: lista de apps", tap(r"^(Camera|Clock|Contacts|Phone|Messages|Settings|Chrome|Files|Calendar)$", scrolls=10, wait=2))
         check("iconos: diseñador", look(r"^Detalle$", 3) is not None)
+        screenshot("iconos-diseno")
         check("iconos: invertir", tap(r"^Invertir$", scrolls=3, wait=1))
         check("iconos: añadir", tap(r"^Añadir a la pantalla de inicio$", scrolls=4, wait=2))
         sh("input keyevent KEYCODE_BACK")
@@ -200,7 +202,7 @@ def main():
     check("créditos Orwyth", look(r"github\.com/Orwyth", scrolls=3) is not None)
     screenshot("creditos")
 
-    for kind in ["CLOCK", "DATE", "MUSIC", "BUDS", "PLUGIN"]:
+    for kind in ["CLOCK", "DATE", "MUSIC", "BUDS", "PLUGIN", "IMAGE"]:
         start("EditorActivity", f"--es kind {kind}")
         check(f"editor {kind}", look(r"^Añadir a inicio$") is not None)
         screenshot(f"editor-{kind}")

@@ -129,3 +129,27 @@ jobs:
           name: capturas
           path: capturas
           if-no-files-found: ignore
+
+  galeria:
+    name: Capturas para el README
+    needs: prueba
+    # solo a mano (Run workflow en main): las capturas cambian en cada prueba y no deben llenar el historial
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: capturas
+          path: capturas
+      - run: python3 -m pip install --quiet pillow
+      - run: python3 .github/scripts/galeria.py capturas docs/capturas
+      - name: Guardar capturas en el repositorio
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs/capturas
+          git diff --cached --quiet || git commit -m "Capturas para el README [skip ci]"
+          git push
