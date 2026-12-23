@@ -59,7 +59,7 @@ object Faces {
         if (text.isEmpty() || maxWidth <= 0f) return
         val p = paint(color).apply {
             textSize = size
-            typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = Fonts.face(bold)
         }
         var t = text
         val wide = p.measureText(t)
@@ -76,7 +76,7 @@ object Faces {
     private fun fits(text: String, size: Float, maxWidth: Float, bold: Boolean = false): Boolean {
         val p = paint(0).apply {
             textSize = size
-            typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = Fonts.face(bold)
         }
         return p.measureText(text) * 0.77f <= maxWidth
     }

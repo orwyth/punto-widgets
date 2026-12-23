@@ -107,8 +107,13 @@ object CodeFace {
 
     private fun textPaint(color: Int, size: Float, font: Any?, bold: Boolean) = Faces.paint(color).apply {
         textSize = size
-        val family = when (font) { "sans" -> Typeface.SANS_SERIF; "serif" -> Typeface.SERIF; else -> Typeface.MONOSPACE }
-        typeface = Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        // 'sans' y 'serif' son del sistema; cualquier otro nombre busca una fuente añadida por la persona
+        typeface = when (font) {
+            "sans" -> Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            "serif" -> Typeface.create(Typeface.SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            is String -> if (font.isNotEmpty() && Fonts.byName(font) != null) Fonts.face(bold, font) else Fonts.face(bold)
+            else -> Fonts.face(bold)
+        }
     }
 
     /** lo que usa w.measure: el mismo pincel con el que luego se dibuja */

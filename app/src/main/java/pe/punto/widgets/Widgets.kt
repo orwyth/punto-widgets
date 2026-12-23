@@ -74,6 +74,7 @@ object Widgets {
     /** la misma vista sirve para el inicio, la vista previa de la app y el diálogo de añadir. [id] 0 = vista previa */
     fun views(ctx: Context, kind: Kind, config: Config, size: Size, id: Int): RemoteViews {
         val style = config.style(ctx)
+        Fonts.begin(ctx, config.font)
         return when (kind) {
             Kind.CLOCK -> {
                 val t = Time.now(config.zone)

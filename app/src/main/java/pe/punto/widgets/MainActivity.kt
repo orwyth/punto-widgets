@@ -336,6 +336,24 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         }, Ui.params(this, top = 12))
         add(help, 0)
+        content.addView(Ui.section(this, "Fuentes"))
+        val fonts = Ui.card(this)
+        val names = Fonts.names(this)
+        if (names.isEmpty()) {
+            fonts.addView(Ui.text(this, "Aún no has añadido ninguna. Se añaden desde el editor de cada widget, en Forma > Fuente de los textos.", 13f, Ui.DIM))
+        } else {
+            names.forEachIndexed { i, name ->
+                val line = Ui.row(this)
+                line.addView(Ui.text(this, name, 14f).apply { typeface = Fonts.face(false, name) }, Ui.params(this, 0, weight = 1f))
+                line.addView(Ui.button(this, "Quitar", Ui.Look.GHOST) {
+                    Fonts.remove(this, name)
+                    Widgets.updateAll(this)
+                    show()
+                })
+                fonts.addView(line, Ui.params(this, top = if (i == 0) 0 else 6))
+            }
+        }
+        add(fonts, 0)
         content.addView(Ui.section(this, "Animaciones"))
         val level = Motion.chosen(this)
         val card = Ui.card(this)

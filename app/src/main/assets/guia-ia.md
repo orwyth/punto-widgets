@@ -73,7 +73,7 @@ Medidas en **dp**, origen arriba a la izquierda, `y` crece hacia abajo. Lo que s
 | `w.measure(texto, op)` | devuelve el **ancho** en dp que tendrá ese texto; `size`, `font`, `bold` iguales que en `text` |
 
 - `align`: `'left'` (por defecto), `'center'`, `'right'`. En `text` se refiere al punto `x`; en `dots`, a la caja.
-- `font`: `'mono'` (por defecto), `'sans'`, `'serif'`.
+- `font`: `'mono'`, `'sans'`, `'serif'` o el nombre de una fuente que la persona haya añadido (por ejemplo `'Mi Fuente'`; si no existe se usa la predeterminada). Si no indicas `font`, se usa la que la persona eligió para ese widget. No dependas de fuentes propias: pueden no estar instaladas.
 - `maxWidth`: si el texto no cabe, se corta con `…`. Con `fit: true` primero se encoge (hasta la mitad).
 - Un texto es una sola línea: no hay saltos de línea automáticos.
 

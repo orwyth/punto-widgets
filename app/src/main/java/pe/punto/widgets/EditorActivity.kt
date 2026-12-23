@@ -459,6 +459,7 @@ class EditorActivity : Activity() {
             }
         }
 
+        if (kind != Kind.IMAGE) fonts()
         if (kind != Kind.PLUGIN && kind != Kind.IMAGE) {
             section("Detalles")
             if (kind != Kind.DATE) {
@@ -478,6 +479,21 @@ class EditorActivity : Activity() {
     }
 
     // ---------- Contenido
+    /** fuente de los textos normales; los puntos siempre usan la matriz */
+    private fun fonts() {
+        section("Fuente de los textos")
+        val names = Fonts.names(this)
+        val labels = listOf("Predeterminada") + names
+        val at = names.indexOf(config.font).let { if (it < 0) 0 else it + 1 }
+        add(Ui.chips(this, "fuente", labels, at) { i -> change(config.copy(font = if (i == 0) null else names[i - 1])) }, 6)
+        add(Ui.button(this, "Añadir fuente (.ttf, .otf)") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
+            startActivityForResult(pick, FONT)
+        }, 10)
+        note("Solo cambia los textos normales; los números y letras de puntos mantienen su matriz. Usa fuentes tuyas o con licencia libre.")
+    }
+
     private fun picture() {
         section("Foto")
         val photo = Ui.row(this)
@@ -658,6 +674,12 @@ class EditorActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
+        if (requestCode == FONT && resultCode == RESULT_OK && uri != null) {
+            val saved = Fonts.import(this, uri)
+            if (saved == null) Toast.makeText(this, "Ese archivo no es una fuente válida", Toast.LENGTH_SHORT).show()
+            else change(config.copy(font = saved))
+            return
+        }
         if (requestCode == IMAGE && resultCode == RESULT_OK && uri != null) {
             val saved = Photos.import(this, uri)
             if (saved == null) Toast.makeText(this, "No se pudo abrir la foto", Toast.LENGTH_SHORT).show()
@@ -678,5 +700,6 @@ class EditorActivity : Activity() {
         private const val SECTION = "section"
         private const val PHOTO = 20
         private const val IMAGE = 21
+        private const val FONT = 22
     }
 }

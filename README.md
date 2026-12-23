@@ -7,6 +7,7 @@ Widgets: Hora, Fecha, Música, Auriculares, Imagen y los que añadan los [plugin
 - Cada widget tiene su propio fondo (color, degradado, foto, opacidad), borde, esquinas, colores de texto
   y acento, contenedor interior y zona horaria. Hay temas, combinación al azar y selector de cualquier color.
 - Los diseños se acomodan al tamaño o se puede forzar una distribución; la app muestra cómo quedarán.
+- Fuentes propias: añade archivos .ttf u .otf desde el editor y elige cuál usar en los textos normales de cada widget.
 - Widget **Imagen**: una foto de tu galería en matriz de puntos (detalle, colores originales, invertir) o normal.
 - Plugins en JavaScript (editor incluido, prueba en todos los tamaños y fondo propio) o en JSON, con permisos.
 - Animaciones propias (nativas, sin librerías): títulos que se encienden punto por punto, transiciones entre

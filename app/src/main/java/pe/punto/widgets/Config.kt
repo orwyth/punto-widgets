@@ -124,6 +124,7 @@ data class Config(
     val cropT: Int = 0,
     val cropR: Int = 0,
     val cropB: Int = 0,
+    val font: String? = null,       // fuente propia para los textos normales
 ) {
     fun toJson(): String = JSONObject()
         .put("background", background).put("opacity", opacity).put("accent", accent)
@@ -140,7 +141,7 @@ data class Config(
         .put("original", original).put("invert", invert).put("fill", fill)
         .put("imageRound", imageRound).put("imageOpacity", imageOpacity).put("rotation", rotation)
         .put("flipH", flipH).put("flipV", flipV).put("cropL", cropL).put("cropT", cropT)
-        .put("cropR", cropR).put("cropB", cropB)
+        .put("cropR", cropR).put("cropB", cropB).put("font", font ?: "")
         .toString()
 
     fun style(ctx: Context) = Style(
@@ -156,7 +157,7 @@ data class Config(
         zone = zone, hours = hours, caption = caption, icon = icon, plugin = plugin, image = image,
         imageMode = imageMode, detail = detail, original = original, invert = invert, fill = fill,
         imageRound = imageRound, imageOpacity = imageOpacity, rotation = rotation, flipH = flipH, flipV = flipV,
-        cropL = cropL, cropT = cropT, cropR = cropR, cropB = cropB,
+        cropL = cropL, cropT = cropT, cropR = cropR, cropB = cropB, font = font,
     )
 
     /** la foto con los giros, volteos y recortes elegidos */
@@ -197,7 +198,7 @@ data class Config(
                     o.optBoolean("original", false), o.optBoolean("invert", false), o.optBoolean("fill", true),
                     o.optInt("imageRound", 0), o.optInt("imageOpacity", 100), o.optInt("rotation", 0),
                     o.optBoolean("flipH", false), o.optBoolean("flipV", false), o.optInt("cropL", 0),
-                    o.optInt("cropT", 0), o.optInt("cropR", 0), o.optInt("cropB", 0),
+                    o.optInt("cropT", 0), o.optInt("cropR", 0), o.optInt("cropB", 0), o.optString("font").ifEmpty { null },
                 )
             } catch (e: Exception) {
                 base
