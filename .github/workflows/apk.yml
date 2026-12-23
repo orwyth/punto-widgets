@@ -22,10 +22,23 @@ jobs:
       - name: Preparar firma (opcional)
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          # si algo de la firma está mal, el APK se compila igual (con clave temporal) y se avisa claramente
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::notice::Sin firma propia: se usa una clave temporal."
+          elif [ -z "$SIGNING_PASSWORD" ] || [ -z "$SIGNING_ALIAS" ]; then
+            echo "::warning::Falta el secreto SIGNING_PASSWORD o SIGNING_ALIAS: se usa una clave temporal."
+          else
+            # tolera espacios, saltos de línea y comillas pegados por error
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \n\r\t"' | base64 -d > "$RUNNER_TEMP/release.jks" 2>/dev/null || true
+            if keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$SIGNING_PASSWORD" -alias "$SIGNING_ALIAS" >/dev/null 2>&1; then
+              echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+              echo "::notice::APK firmado con tu clave."
+            else
+              echo "::warning::SIGNING_KEYSTORE_B64 no es un keystore válido, o la contraseña o el alias no coinciden: se usa una clave temporal."
+            fi
           fi
       - name: Fotos de perfil de los creadores (van dentro del APK, la app no usa Internet)
         run: |
