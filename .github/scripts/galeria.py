@@ -15,7 +15,7 @@ USAR = [
     "editor-CLOCK-Forma", "editor-MUSIC", "editor-IMAGE", "selector-paleta", "codigo", "tamanos-final",
     "plugins", "iconos-lista", "iconos-diseno", "inicio", "creditos",
 ]
-PORTADA = os.environ.get("PORTADA", "pestana-0,editor-CLOCK-Colores,editor-IMAGE,tamanos-final").split(",")
+PORTADA = os.environ.get("PORTADA", "pestana-0,editor-CLOCK-Colores,inicio,iconos-diseno").split(",")
 
 
 def redondear(im, radio):
