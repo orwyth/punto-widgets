@@ -21,7 +21,7 @@ bordes y tamaño, y se puede ampliar con plugins escritos en JavaScript. No pide
 
 | Widget | Qué muestra |
 |---|---|
-| **Hora** | Reloj en puntos, en cualquier zona horaria (hay más de 450 ciudades) |
+| **Hora** | Reloj en puntos, en cualquier zona horaria (cientos de ciudades, buscables por nombre) |
 | **Fecha** | El día y el mes enteros en puntos |
 | **Música** | Lo que suena en otra app, con controles |
 | **Auriculares** | Nombre y batería de los auriculares conectados |
